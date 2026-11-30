@@ -3,6 +3,7 @@ import connectDB from "@/lib/mongodb";
 import {
   Category,
   ConfigCategory,
+  ConfigOption,
   Icon,
   Product,
   Spec,
@@ -16,6 +17,7 @@ import {
   cellsToProduct,
   changedCells,
   fileRefs,
+  findIcon,
   formatBytes,
   isLink,
   norm,
@@ -32,8 +34,13 @@ const COLUMN_FIELDS: Record<keyof ProductCells, string[]> = {
   subCategory: [], // set / unset separately, see below
   status: ["isHidden"],
   featured: ["featured"],
+  catalogPage: ["catalogPage"],
+  efficacy: ["efficacy"],
   description: ["description"],
   keySpecs: ["specs.common", "specs.custom"],
+  configurations: ["secondSection.configurations"],
+  luminaires: ["variants"],
+  accessories: ["accessories"],
   technicalSpecs: ["thirdSection.items"],
   thumbImage: ["thumbImage"],
   hoverImage: ["hoverImage"],
@@ -43,6 +50,7 @@ const COLUMN_FIELDS: Record<keyof ProductCells, string[]> = {
   installationGuide: ["datasheet.installationGuide"],
   commonConfigurations: ["secondSection.commonConfigurations"],
   commonIcons: ["datasheet.icons.common"],
+  specificIcons: ["datasheet.icons.specific"],
 };
 
 /** File size from a HEAD request; "" when the server doesn't say. */
@@ -78,15 +86,83 @@ export async function POST(req: NextRequest) {
   const has = (column: keyof ProductCells) => fileColumns.includes(column);
 
   await connectDB();
-  const [categories, subCategories, specs, commonConfigs, commonIcons, existing] =
+  const [categories, subCategories, specs, configCategories, configOptions, icons, existing] =
     await Promise.all([
       Category.find().lean<any[]>(),
       SubCategory.find().lean<any[]>(),
       Spec.find().sort({ order: 1, _id: 1 }).lean<any[]>(),
-      ConfigCategory.find({ isCommon: true }).sort({ order: 1, _id: 1 }).lean<any[]>(),
-      Icon.find({ isCommon: true }).sort({ _id: -1 }).lean<any[]>(),
+      ConfigCategory.find().sort({ order: 1, _id: 1 }).lean<any[]>(),
+      ConfigOption.find().sort({ order: 1, _id: 1 }).lean<any[]>(),
+      Icon.find().sort({ _id: -1 }).lean<any[]>(),
       Product.find().lean<any[]>(),
     ]);
+  const commonConfigs = configCategories.filter((c) => c.isCommon);
+  const commonIcons = icons.filter((i) => i.isCommon);
+  const configCategoryById = new Map(configCategories.map((c) => [String(c._id), c]));
+  const configOptionById = new Map(configOptions.map((o) => [String(o._id), o]));
+  const iconById = new Map(icons.map((i) => [String(i._id), i]));
+  const cellRefs = {
+    specLabel: (spec: any) => specLabelById.get(String(spec?._id ?? spec)),
+    commonConfigs,
+    commonIcons,
+    configCategory: (ref: any) => configCategoryById.get(String(ref?._id ?? ref)),
+    configOption: (ref: any) => configOptionById.get(String(ref?._id ?? ref)),
+    icon: (ref: any) => iconById.get(String(ref?._id ?? ref)),
+  };
+
+  const resolveConfigurations = async (lines: ReturnType<typeof cellsToProduct>["product"]["configurations"]) => {
+    const out: any[] = [];
+    for (const line of lines) {
+      let category = configCategories.find((c) => norm(c.title) === norm(line.category));
+      if (category?.isCommon) continue;
+      if (!category) {
+        category = (
+          await ConfigCategory.create({
+            title: line.category,
+            order: configCategories.length,
+            previewType: "none",
+          })
+        ).toObject();
+        configCategories.push(category);
+        configCategoryById.set(String(category._id), category);
+      }
+      const ids: any[] = [];
+      let defaultOption: any;
+      for (const o of line.options) {
+        const siblings = configOptions.filter((x) => String(x.category) === String(category._id));
+        const sameCode = siblings.filter((x) => norm(x.code) === norm(o.code));
+        let option = o.label
+          ? sameCode.find((x) => norm(x.label) === norm(o.label))
+          : sameCode.length === 1
+            ? sameCode[0]
+            : undefined;
+        if (!option && !o.label) {
+          throw new Error(
+            sameCode.length > 1
+              ? `${line.category}: code "${o.code}" is ambiguous, write it as ${o.code}=Label`
+              : `${line.category}: unknown option "${o.code}", write it as ${o.code}=Label to add it`,
+          );
+        }
+        if (!option) {
+          option = (
+            await ConfigOption.create({
+              category: category._id,
+              order: siblings.length,
+              code: o.code,
+              label: o.label,
+              tooltip: { label: o.label, preview: { type: "none" } },
+            })
+          ).toObject();
+          configOptions.push(option);
+          configOptionById.set(String(option._id), option);
+        }
+        ids.push(option._id);
+        if (o.isDefault && !defaultOption) defaultOption = option._id;
+      }
+      out.push({ category: category._id, options: ids, defaultOption, inCode: line.inCode });
+    }
+    return out;
+  };
 
   const categoryById = new Map(categories.map((c) => [String(c._id), c]));
   const categoryByTitle = new Map(categories.map((c) => [norm(c.title), c]));
@@ -115,8 +191,8 @@ export async function POST(req: NextRequest) {
   for (const { row, cells } of rows) {
     const { product: p } = cellsToProduct(cells);
     try {
-      if (!p.title) throw new Error("Title is required");
-      if (!p.category) throw new Error("Category is required");
+      if (!p.title) throw new Error("Family is required");
+      if (!p.category) throw new Error("Area is required");
       // ZIP file names are swapped for stored links before rows are sent;
       // one still here means its upload never happened
       const unresolved = (Object.keys(FILE_COLUMNS) as (keyof ProductCells)[])
@@ -132,7 +208,7 @@ export async function POST(req: NextRequest) {
         : [];
       if (matches.length > 1) {
         throw new Error(
-          `Product code matches ${matches.length} existing products`,
+          `Code prefix matches ${matches.length} existing families`,
         );
       }
       const current = matches[0];
@@ -146,11 +222,7 @@ export async function POST(req: NextRequest) {
                 category: categoryById.get(String(current.category)),
                 subCategory: subById.get(String(current.subCategory)),
               },
-              {
-                specLabel: (spec) => specLabelById.get(String(spec?._id ?? spec)),
-                commonConfigs,
-                commonIcons,
-              },
+              cellRefs,
             ),
             cells,
             commonLists,
@@ -262,13 +334,26 @@ export async function POST(req: NextRequest) {
           : "",
       ]);
 
+      const configurations = writes("configurations")
+        ? await resolveConfigurations(p.configurations)
+        : [];
+      const specificIcons = p.specificIcons
+        .map((ref) => findIcon(icons, ref)?._id)
+        .filter(Boolean);
+
       const fields: Record<string, unknown> = {
         title: p.title,
         productCode: p.productCode,
         category: category?._id,
         isHidden: p.isHidden,
         featured: p.featured,
+        catalogPage: p.catalogPage,
+        efficacy: p.efficacy,
         description: p.description,
+        "secondSection.configurations": configurations,
+        variants: p.luminaires,
+        accessories: p.accessories,
+        "datasheet.icons.specific": specificIcons,
         "specs.common": specs.map((s) => ({
           spec: s._id,
           enabled: enabledSpecIds.has(String(s._id)),
@@ -334,6 +419,10 @@ export async function POST(req: NextRequest) {
           subCategory: subCategory?._id,
           isHidden: p.isHidden,
           featured: p.featured,
+          catalogPage: p.catalogPage,
+          efficacy: p.efficacy,
+          variants: p.luminaires,
+          accessories: p.accessories,
           description: p.description,
           specs: { common: fields["specs.common"], custom: fields["specs.custom"] },
           thirdSection: { title: "", items: fields["thirdSection.items"] },
@@ -344,11 +433,10 @@ export async function POST(req: NextRequest) {
           images,
           photometrics: fields.photometrics,
           fourthSection,
-          // product-specific configurations are not imported
           secondSection: {
             title: "",
             description: "",
-            configurations: [],
+            configurations,
             commonConfigurations: fields["secondSection.commonConfigurations"],
           },
           datasheet: {
@@ -356,7 +444,7 @@ export async function POST(req: NextRequest) {
             installationGuide: fields["datasheet.installationGuide"],
             icons: {
               common: fields["datasheet.icons.common"],
-              specific: [],
+              specific: specificIcons,
             },
           },
         });

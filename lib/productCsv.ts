@@ -8,8 +8,16 @@
  *   Gallery Images            https://…
  *   Photometric Images        Name: https://…
  *   Resources                 Tile > Title: https://…
+ *   Configurations            Parameter: CODE=Label*; CODE=Label   (* = default,
+ *                             "Parameter (not in code): …" = description only)
  *   Common Configurations     configuration name   (blank = all on, "None" = all off)
+ *   Luminaires                CODE | Variant | W | Dimensions | Lumens
+ *   Accessories               Group > CODE: Description
  *   Common Icons              https://…            (blank = all on, "None" = all off)
+ *   Specific Icons            icon name or https://…
+ *
+ * Files exported before the Family / Area terms (Title, Product Code,
+ * Category, Sub Category) still import: the old headers are recognised.
  *
  * Image / file cells (see FILE_COLUMNS) take a link or the name of a file in
  * the images ZIP uploaded with the CSV. Before rows are imported, every one
@@ -18,17 +26,21 @@
  */
 
 export const CSV_COLUMNS = [
-  "Title",
-  "Product Code",
+  "Family",
+  "Code Prefix",
+  "Area",
   "Category",
-  "Sub Category",
   "Status",
   "Featured",
   "Product URL",
+  "Catalogue Page",
+  "Ref lm/W",
   "Description",
   "Key Specs",
   "Configurations",
   "Common Configurations",
+  "Luminaires",
+  "Accessories",
   "Technical Specifications",
   "Thumb Image",
   "Hover Image",
@@ -37,10 +49,11 @@ export const CSV_COLUMNS = [
   "Resources",
   "Installation Guide",
   "Common Icons",
+  "Specific Icons",
 ] as const;
 
 /** Export-only columns; ignored on import. */
-export const EXPORT_ONLY_COLUMNS = ["Product URL", "Configurations"];
+export const EXPORT_ONLY_COLUMNS = ["Product URL"];
 
 /** The editable, string-per-column shape of one product row. */
 export type ProductCells = {
@@ -50,8 +63,13 @@ export type ProductCells = {
   subCategory: string;
   status: string;
   featured: string;
+  catalogPage: string;
+  efficacy: string;
   description: string;
   keySpecs: string;
+  configurations: string;
+  luminaires: string;
+  accessories: string;
   technicalSpecs: string;
   thumbImage: string;
   hoverImage: string;
@@ -61,17 +79,23 @@ export type ProductCells = {
   installationGuide: string;
   commonConfigurations: string;
   commonIcons: string;
+  specificIcons: string;
 };
 
 export const CELL_COLUMN: Record<keyof ProductCells, (typeof CSV_COLUMNS)[number]> = {
-  title: "Title",
-  productCode: "Product Code",
-  category: "Category",
-  subCategory: "Sub Category",
+  title: "Family",
+  productCode: "Code Prefix",
+  category: "Area",
+  subCategory: "Category",
   status: "Status",
   featured: "Featured",
+  catalogPage: "Catalogue Page",
+  efficacy: "Ref lm/W",
   description: "Description",
   keySpecs: "Key Specs",
+  configurations: "Configurations",
+  luminaires: "Luminaires",
+  accessories: "Accessories",
   technicalSpecs: "Technical Specifications",
   thumbImage: "Thumb Image",
   hoverImage: "Hover Image",
@@ -81,7 +105,24 @@ export const CELL_COLUMN: Record<keyof ProductCells, (typeof CSV_COLUMNS)[number
   installationGuide: "Installation Guide",
   commonConfigurations: "Common Configurations",
   commonIcons: "Common Icons",
+  specificIcons: "Specific Icons",
 };
+
+export type ConfigLine = {
+  category: string;
+  inCode: boolean;
+  options: { code: string; label: string; isDefault: boolean }[];
+};
+
+export type LuminaireRow = {
+  code: string;
+  label: string;
+  wattage: number | null;
+  dimensions: string;
+  lumens: number | null;
+};
+
+export type AccessoryRow = { group: string; code: string; description: string };
 
 export type ImportProduct = {
   title: string;
@@ -90,8 +131,14 @@ export type ImportProduct = {
   subCategory: string;
   isHidden: boolean;
   featured: boolean;
+  catalogPage: number | null;
+  efficacy: number | null;
   description: string;
   keySpecs: string[];
+  configurations: ConfigLine[];
+  luminaires: LuminaireRow[];
+  accessories: AccessoryRow[];
+  specificIcons: string[];
   technicalSpecs: { title: string; items: { key: string; value: string }[] }[];
   thumbImage: string;
   hoverImage: string;
@@ -242,19 +289,125 @@ export function csvToCells(text: string): {
 } {
   const [header = [], ...data] = parseCsv(text);
   const index = new Map(header.map((h, i) => [norm(h), i]));
-  const missingColumns = Object.values(CELL_COLUMN).filter(
-    (col) => !index.has(norm(col)),
-  );
+  const legacy = index.has(norm("Sub Category")) && !index.has(norm("Area"));
+  const columnIndex = (key: keyof ProductCells) => {
+    const names =
+      legacy && key === "category"
+        ? ["Category"]
+        : legacy && key === "subCategory"
+          ? ["Sub Category"]
+          : [CELL_COLUMN[key], ...(LEGACY_HEADERS[key] ?? [])];
+    for (const name of names) {
+      const i = index.get(norm(name));
+      if (i !== undefined) return i;
+    }
+    return undefined;
+  };
+  const keys = Object.keys(CELL_COLUMN) as (keyof ProductCells)[];
+  const missingColumns = keys
+    .filter((key) => columnIndex(key) === undefined)
+    .map((key) => CELL_COLUMN[key]);
 
   const rows = data.map((cells) => {
     const row = {} as ProductCells;
-    (Object.keys(CELL_COLUMN) as (keyof ProductCells)[]).forEach((key) => {
-      const i = index.get(norm(CELL_COLUMN[key]));
+    keys.forEach((key) => {
+      const i = columnIndex(key);
       row[key] = i === undefined ? "" : (cells[i] ?? "").trim();
     });
     return row;
   });
   return { rows, missingColumns };
+}
+
+const LEGACY_HEADERS: Partial<Record<keyof ProductCells, string[]>> = {
+  title: ["Title"],
+  productCode: ["Product Code"],
+};
+
+// ------------------------------------------------- family structure cells
+
+export const numberOrNull = (value: string) => {
+  const v = value.trim().replace(",", ".");
+  return v === "" || Number.isNaN(Number(v)) ? null : Number(v);
+};
+
+const NOT_IN_CODE = /\s*\(not in code\)\s*$/i;
+
+export function formatConfigLine(line: ConfigLine): string {
+  const options = line.options
+    .map((o) => `${o.code}${o.label && o.label !== o.code ? `=${o.label}` : ""}${o.isDefault ? "*" : ""}`)
+    .join("; ");
+  return `${line.category}${line.inCode ? "" : " (not in code)"}: ${options}`;
+}
+
+export function parseConfigLine(text: string): ConfigLine | null {
+  const i = text.indexOf(":");
+  if (i === -1) return null;
+  const name = text.slice(0, i).trim();
+  const options = text
+    .slice(i + 1)
+    .split(";")
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .map((token) => {
+      const isDefault = token.endsWith("*");
+      const body = isDefault ? token.slice(0, -1).trim() : token;
+      const eq = body.indexOf("=");
+      return eq === -1
+        ? { code: body, label: "", isDefault }
+        : { code: body.slice(0, eq).trim(), label: body.slice(eq + 1).trim(), isDefault };
+    })
+    .filter((o) => o.code);
+  if (!name || !options.length) return null;
+  return { category: name.replace(NOT_IN_CODE, ""), inCode: !NOT_IN_CODE.test(name), options };
+}
+
+export function formatLuminaire(v: LuminaireRow): string {
+  return [v.code, v.label, v.wattage ?? "", v.dimensions, v.lumens ?? ""]
+    .map((x) => String(x).trim())
+    .join(" | ")
+    .replace(/(\s\|\s*)+$/, "");
+}
+
+export function parseLuminaire(text: string): LuminaireRow | null {
+  const [code = "", label = "", watt = "", dimensions = "", lumens = ""] = text
+    .split("|")
+    .map((x) => x.trim());
+  if (!code && !label) return null;
+  return {
+    code,
+    label,
+    wattage: numberOrNull(watt),
+    dimensions,
+    lumens: numberOrNull(lumens),
+  };
+}
+
+export function formatAccessory(a: AccessoryRow): string {
+  return `${a.group ? `${a.group} > ` : ""}${a.code}${a.description ? `: ${a.description}` : ""}`;
+}
+
+export function parseAccessory(text: string): AccessoryRow | null {
+  const [group, rest] = splitFirst(text, " > ");
+  const i = rest.indexOf(":");
+  const code = (i === -1 ? rest : rest.slice(0, i)).trim();
+  if (!code) return null;
+  return { group, code, description: i === -1 ? "" : rest.slice(i + 1).trim() };
+}
+
+/** "…/1791360624204-IP65.svg" → "IP65" */
+export const iconName = (image: string) =>
+  decodeURIComponent(String(image ?? "").split(/[?#]/)[0].split("/").pop() ?? "")
+    .replace(/^\d+-/, "")
+    .replace(/\.[a-z0-9]+$/i, "");
+
+/** Icon referenced by link or by name, from a list of icons. */
+export function findIcon<T extends { image: string }>(icons: T[], ref: string) {
+  const r = ref.trim();
+  return (
+    icons.find((i) => i.image === r) ??
+    icons.find((i) => norm(iconName(i.image)) === norm(iconName(r)))
+  );
 }
 
 // ------------------------------------------------------ product ⇄ cells
@@ -265,7 +418,13 @@ export type CommonRefs = {
   /** Master lists of common config categories / icons, in display order. */
   commonConfigs?: { _id: unknown; title: string }[];
   commonIcons?: { _id: unknown; image: string }[];
+  /** Resolve a configuration's category / option / an icon (populated doc or bare id). */
+  configCategory?: (ref: any) => { _id: unknown; title: string } | undefined;
+  configOption?: (ref: any) => { _id: unknown; code: string; label: string } | undefined;
+  icon?: (ref: any) => { _id: unknown; image: string } | undefined;
 };
+
+const populated = (ref: any) => (ref && typeof ref === "object" && !("_bsontype" in ref) ? ref : undefined);
 
 /** Enabled common entries as cell text; missing entries count as enabled. */
 function commonCell<T extends { _id: unknown }>(
@@ -291,8 +450,24 @@ export function productToCells(
     specLabel = (spec) => spec?.label,
     commonConfigs = [],
     commonIcons = [],
+    configCategory = populated,
+    configOption = populated,
+    icon = populated,
   }: CommonRefs = {},
 ): ProductCells {
+  const configurations = (p.secondSection?.configurations ?? []).flatMap((c: any) => {
+    const category = configCategory(c.category);
+    if (!category?.title) return [];
+    const defaultId = String(c.defaultOption?._id ?? c.defaultOption ?? "");
+    const options = (c.options ?? []).flatMap((ref: any) => {
+      const o = configOption(ref);
+      return o
+        ? [{ code: o.code ?? "", label: o.label ?? "", isDefault: String(o._id) === defaultId }]
+        : [];
+    });
+    return [formatConfigLine({ category: category.title, inCode: c.inCode !== false, options })];
+  });
+
   const keySpecs = [
     ...(p.specs?.custom ?? []),
     ...(p.specs?.common ?? [])
@@ -341,8 +516,25 @@ export function productToCells(
     subCategory: p.subCategory?.title ?? "",
     status: p.isHidden ? "Hidden" : "Visible",
     featured: p.featured ? "Yes" : "No",
+    catalogPage: p.catalogPage != null ? String(p.catalogPage) : "",
+    efficacy: p.efficacy != null ? String(p.efficacy) : "",
     description: p.description ?? "",
     keySpecs: keySpecs.join("\n"),
+    configurations: configurations.join("\n"),
+    luminaires: (p.variants ?? [])
+      .map((v: any) =>
+        formatLuminaire({
+          code: v.code ?? "",
+          label: v.label ?? "",
+          wattage: v.wattage ?? null,
+          dimensions: v.dimensions ?? "",
+          lumens: v.lumens ?? null,
+        }),
+      )
+      .join("\n"),
+    accessories: (p.accessories ?? [])
+      .map((a: any) => formatAccessory({ group: a.group ?? "", code: a.code ?? "", description: a.description ?? "" }))
+      .join("\n"),
     technicalSpecs: technicalSpecs.join("\n"),
     thumbImage: p.thumbImage ?? "",
     hoverImage: p.hoverImage ?? "",
@@ -362,6 +554,12 @@ export function productToCells(
       commonIcons,
       (i) => i.image,
     ),
+    specificIcons: (p.datasheet?.icons?.specific ?? [])
+      .flatMap((ref: any) => {
+        const i = icon(ref);
+        return i?.image ? [iconName(i.image)] : [];
+      })
+      .join("\n"),
   };
 }
 
@@ -478,6 +676,34 @@ export function cellsToProduct(cells: ProductCells): {
     });
   });
 
+  const configurations = lines(cells.configurations).flatMap((line) => {
+    const parsed = parseConfigLine(line);
+    if (parsed) return [parsed];
+    warnings.push(`Configuration: "${line}" is not "Parameter: CODE=Label; …", skipped`);
+    return [];
+  });
+  configurations.forEach((c) => {
+    if (c.options.filter((o) => o.isDefault).length > 1)
+      warnings.push(`Configuration ${c.category}: more than one default (*), the first is used`);
+  });
+  const luminaires = lines(cells.luminaires).flatMap((line) => {
+    const parsed = parseLuminaire(line);
+    if (parsed) return [parsed];
+    warnings.push(`Luminaire: "${line}" is empty, skipped`);
+    return [];
+  });
+  const accessories = lines(cells.accessories).flatMap((line) => {
+    const parsed = parseAccessory(line);
+    if (parsed) return [parsed];
+    warnings.push(`Accessory: "${line}" has no code, skipped`);
+    return [];
+  });
+  const number = (value: string, label: string) => {
+    const n = numberOrNull(value);
+    if (value.trim() && n === null) warnings.push(`${label}: "${value}" is not a number, left empty`);
+    return n;
+  };
+
   return {
     product: {
       title: cells.title.trim(),
@@ -486,8 +712,14 @@ export function cellsToProduct(cells: ProductCells): {
       subCategory: cells.subCategory.trim(),
       isHidden: norm(cells.status) === "hidden",
       featured: ["yes", "true", "1"].includes(norm(cells.featured)),
+      catalogPage: number(cells.catalogPage, "Catalogue page"),
+      efficacy: number(cells.efficacy, "Ref lm/W"),
       description: cells.description.trim(),
       keySpecs: lines(cells.keySpecs),
+      configurations,
+      luminaires,
+      accessories,
+      specificIcons: lines(cells.specificIcons),
       technicalSpecs,
       thumbImage: linkOrEmpty(cells.thumbImage.trim(), "Thumb image"),
       hoverImage: linkOrEmpty(cells.hoverImage.trim(), "Hover image"),
@@ -525,6 +757,21 @@ function comparable(
     return (parseCommon(value) ?? common.configTitles).map(norm).sort().join("\n");
   if (key === "commonIcons")
     return (parseCommon(value) ?? common.iconImages).sort().join("\n");
+  if (key === "catalogPage" || key === "efficacy") return String(numberOrNull(value) ?? "");
+  if (key === "configurations")
+    return lines(value)
+      .map((l) => {
+        const c = parseConfigLine(l);
+        return c
+          ? formatConfigLine({ ...c, category: norm(c.category), options: c.options.map((o) => ({ ...o, code: norm(o.code), label: tidy(o.label) })) })
+          : tidy(l);
+      })
+      .join("\n");
+  if (key === "luminaires")
+    return lines(value).map((l) => { const v = parseLuminaire(l); return v ? formatLuminaire(v) : tidy(l); }).join("\n");
+  if (key === "accessories")
+    return lines(value).map((l) => { const a = parseAccessory(l); return a ? formatAccessory(a) : tidy(l); }).join("\n");
+  if (key === "specificIcons") return lines(value).map((l) => norm(iconName(l))).sort().join("\n");
   return lines(value).map(tidy).join("\n");
 }
 

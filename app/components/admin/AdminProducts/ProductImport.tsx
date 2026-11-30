@@ -35,6 +35,7 @@ import {
   csvToCells,
   fileExt,
   fileRefs,
+  findIcon,
   isLink,
   lines,
   norm,
@@ -67,11 +68,15 @@ type ExistingProduct = Record<string, any> & {
 type SpecRef = { _id: string; label: string; order: number };
 type CommonConfigRef = { _id: string; title: string; isCommon?: boolean };
 type CommonIconRef = { _id: string; image: string; isCommon?: boolean };
-/** Master lists for everything that is shared by all products. */
+type OptionRef = { _id: string; code: string; label: string; category: string | { _id: string } };
+/** Master lists for everything that is shared by all families. */
 type CommonLists = {
   specs: SpecRef[];
   configs: CommonConfigRef[];
   icons: CommonIconRef[];
+  allConfigs: CommonConfigRef[];
+  allOptions: OptionRef[];
+  allIcons: CommonIconRef[];
 };
 
 type Row = { row: number; include: boolean; cells: ProductCells };
@@ -97,7 +102,7 @@ const MODE_STYLE: Record<
   { label: string; badge: string; border: string }
 > = {
   new: {
-    label: "New product",
+    label: "New family",
     badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
     border: "border-l-emerald-500",
   },
@@ -124,13 +129,19 @@ const MODE_STYLE: Record<
 };
 
 const CHANGE_LABELS: Partial<Record<keyof ProductCells, string>> = {
-  title: "Title",
-  category: "Category",
-  subCategory: "Sub category",
+  title: "Family",
+  category: "Area",
+  subCategory: "Category",
   status: "Status",
   featured: "Featured",
+  catalogPage: "Catalogue page",
+  efficacy: "Ref lm/W",
   description: "Description",
   keySpecs: "Key specs",
+  configurations: "Configurations",
+  luminaires: "Luminaires",
+  accessories: "Accessories",
+  specificIcons: "Specific icons",
   technicalSpecs: "Technical specs",
   thumbImage: "Thumb image",
   hoverImage: "Hover image",
@@ -190,6 +201,9 @@ export default function ProductImport({
     specs: [],
     configs: [],
     icons: [],
+    allConfigs: [],
+    allOptions: [],
+    allIcons: [],
   });
 
   const [fileName, setFileName] = useState("");
@@ -215,9 +229,10 @@ export default function ProductImport({
           "/api/admin/products/spec",
           "/api/admin/products/config-category",
           "/api/admin/products/icon",
+          "/api/admin/products/config-option",
         ].map((url) => fetch(url).then((res) => res.json())),
       )
-        .then(([p, c, s, sp, cc, ic]) => {
+        .then(([p, c, s, sp, cc, ic, co]) => {
           setProducts(p);
           setCategories(c);
           setSubCategories(s);
@@ -227,9 +242,12 @@ export default function ProductImport({
             ),
             configs: cc.filter((x: CommonConfigRef) => x.isCommon),
             icons: ic.filter((x: CommonIconRef) => x.isCommon),
+            allConfigs: cc,
+            allOptions: co,
+            allIcons: ic,
           });
         })
-        .catch(() => toast.error("Failed to load existing products")),
+        .catch(() => toast.error("Failed to load existing families")),
     [],
   );
 
@@ -278,6 +296,11 @@ export default function ProductImport({
     const specLabels = new Map(common.specs.map((x) => [x._id, x.label]));
     const configTitles = common.configs.map((c) => c.title);
     const iconImages = common.icons.map((i) => i.image);
+    const configById = new Map(common.allConfigs.map((c) => [c._id, c]));
+    const optionById = new Map(common.allOptions.map((o) => [o._id, o]));
+    const iconById = new Map(common.allIcons.map((i) => [i._id, i]));
+    const optionCategory = (o: OptionRef) =>
+      typeof o.category === "string" ? o.category : o.category?._id;
     const firstRowByCode = new Map<string, number>();
     rows.forEach((r) => {
       const code = norm(r.cells.productCode);
@@ -292,19 +315,19 @@ export default function ProductImport({
         const code = norm(product.productCode);
         const matches = code ? (productsByCode.get(code) ?? []) : [];
 
-        if (!product.title) errors.push("Title is required");
-        if (!product.category) errors.push("Category is required");
+        if (!product.title) errors.push("Family is required");
+        if (!product.category) errors.push("Area is required");
         if (code && r.include && firstRowByCode.get(code) !== r.row)
           errors.push(
-            `Same product code as row ${firstRowByCode.get(code)} — only one row per code`,
+            `Same code prefix as row ${firstRowByCode.get(code)} — only one row per family`,
           );
         if (matches.length > 1)
           errors.push(
-            `Code matches ${matches.length} existing products — fix the duplicates in the CMS first`,
+            `Code prefix matches ${matches.length} existing families — fix the duplicates in the CMS first`,
           );
         if (!code)
           warnings.unshift(
-            "No product code — will always be added as a new product",
+            "No code prefix — will always be added as a new family",
           );
         product.commonConfigurations
           ?.filter((t) => !configTitles.some((c) => norm(c) === norm(t)))
@@ -316,6 +339,37 @@ export default function ProductImport({
           .forEach(() =>
             warnings.push("A common icon link doesn't match any common icon, ignored"),
           );
+        if (columns.includes("configurations"))
+          product.configurations.forEach((line) => {
+            const category = common.allConfigs.find((c) => norm(c.title) === norm(line.category));
+            if (category?.isCommon) {
+              warnings.push(`${line.category} is common — set it under Common Configurations, ignored here`);
+              return;
+            }
+            if (!category)
+              warnings.push(`New configuration parameter "${line.category}" will be added to master data`);
+            line.options.forEach((o) => {
+              const same = category
+                ? common.allOptions.filter(
+                    (x) => optionCategory(x) === category._id && norm(x.code) === norm(o.code),
+                  )
+                : [];
+              const match = o.label ? same.find((x) => norm(x.label) === norm(o.label)) : same.length === 1 ? same[0] : undefined;
+              if (match) return;
+              if (!o.label)
+                errors.push(
+                  same.length > 1
+                    ? `${line.category}: code "${o.code}" is ambiguous — write it as ${o.code}=Label`
+                    : `${line.category}: unknown option "${o.code}" — write it as ${o.code}=Label to add it`,
+                );
+              else if (category)
+                warnings.push(`${line.category}: new option ${o.code}=${o.label} will be added to master data`);
+            });
+          });
+        if (columns.includes("specificIcons"))
+          product.specificIcons
+            .filter((ref) => !findIcon(common.allIcons, ref))
+            .forEach((ref) => warnings.push(`Specific icon "${ref}" doesn't match any icon, ignored`));
 
         const category = categoryByTitle.get(norm(product.category));
         const newCategory = !!product.category && !category;
@@ -333,6 +387,9 @@ export default function ProductImport({
             specLabel: (spec) => specLabels.get(String(spec?._id ?? spec)),
             commonConfigs: common.configs,
             commonIcons: common.icons,
+            configCategory: (ref) => configById.get(String(ref?._id ?? ref)),
+            configOption: (ref) => optionById.get(String(ref?._id ?? ref)),
+            icon: (ref) => iconById.get(String(ref?._id ?? ref)),
           });
           writtenKeys = changedCells(before, r.cells, { configTitles, iconImages }, columns);
           writtenKeys
@@ -430,19 +487,19 @@ export default function ProductImport({
 
   /** Categories / sub categories the import will create, with their rows. */
   const newReferences = useMemo(() => {
-    const refs = new Map<string, { kind: "Category" | "Sub category"; name: string; parent?: string; rows: number[] }>();
+    const refs = new Map<string, { kind: "Area" | "Category"; name: string; parent?: string; rows: number[] }>();
     rows.forEach((r) => {
       const a = analyses.get(r.row);
       if (!a || a.mode === "error" || a.mode === "skipped") return;
-      const add = (kind: "Category" | "Sub category", name: string, parent?: string) => {
+      const add = (kind: "Area" | "Category", name: string, parent?: string) => {
         const key = `${kind}|${norm(parent)}|${norm(name)}`;
         const ref = refs.get(key) ?? { kind, name, parent, rows: [] };
         ref.rows.push(r.row);
         refs.set(key, ref);
       };
-      if (a.newCategory) add("Category", a.product.category);
+      if (a.newCategory) add("Area", a.product.category);
       if (a.newSubCategory)
-        add("Sub category", a.product.subCategory, a.product.category);
+        add("Category", a.product.subCategory, a.product.category);
     });
     return [...refs.values()];
   }, [rows, analyses]);
@@ -788,7 +845,7 @@ export default function ProductImport({
           <button
             type="button"
             onClick={() =>
-              downloadText(toCsv([[...CSV_COLUMNS]]), "products-template.csv")
+              downloadText(toCsv([[...CSV_COLUMNS]]), "families-template.csv")
             }
             className="flex items-center gap-1.5 text-sm text-primary hover:underline cursor-pointer"
           >
@@ -882,7 +939,7 @@ export default function ProductImport({
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-          <StatTile tone="emerald" label="New products" value={counts.new} />
+          <StatTile tone="emerald" label="New families" value={counts.new} />
           <StatTile tone="sky" label="Updates" value={counts.update} />
           <StatTile tone="gray" label="No changes" value={counts.unchanged} />
           <StatTile tone="amber" label="New categories / subs" value={newReferences.length} />
@@ -1206,6 +1263,9 @@ function PreviewRow({
     (p.commonIcons ?? iconImages).includes(i),
   );
   const summary = [
+    p.configurations.length && `${p.configurations.length} configuration parameter(s)`,
+    p.luminaires.length && `${p.luminaires.length} luminaire(s)`,
+    p.accessories.length && `${p.accessories.length} accessor${p.accessories.length > 1 ? "ies" : "y"}`,
     p.galleryImages.length && `${p.galleryImages.length} gallery image${p.galleryImages.length > 1 ? "s" : ""}`,
     p.photometrics.length && `${p.photometrics.length} photometric${p.photometrics.length > 1 ? "s" : ""}`,
     p.resources.length &&
@@ -1255,23 +1315,23 @@ function PreviewRow({
 
         {/* Key fields */}
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-3">
-          <Field label="Title" className="xl:col-span-2">
+          <Field label="Family" className="xl:col-span-2">
             <Input value={row.cells.title} onChange={(e) => onChange("title", e.target.value)} />
           </Field>
-          <Field label="Product Code">
+          <Field label="Code Prefix">
             <Input
               value={row.cells.productCode}
               onChange={(e) => onChange("productCode", e.target.value)}
             />
           </Field>
-          <Field label="Category" badge={a.newCategory && <NewBadge />}>
+          <Field label="Area" badge={a.newCategory && <NewBadge />}>
             <Input
               list="import-categories"
               value={row.cells.category}
               onChange={(e) => onChange("category", e.target.value)}
             />
           </Field>
-          <Field label="Sub Category" badge={a.newSubCategory && <NewBadge />}>
+          <Field label="Category" badge={a.newSubCategory && <NewBadge />}>
             <Input
               list={listId}
               value={row.cells.subCategory}
@@ -1359,7 +1419,7 @@ function PreviewRow({
         onClick={onToggle}
         className="flex w-full items-center justify-between border-t border-secondary/60 px-4 py-2.5 text-sm text-description-color hover:bg-secondary/5 cursor-pointer"
       >
-        <span>{expanded ? "Hide details" : "Edit details — description, specs, images, files"}</span>
+        <span>{expanded ? "Hide details" : "Edit details — configuration, luminaires, specs, images, files"}</span>
         <RiArrowDownSLine
           size={18}
           className={`transition-transform ${expanded ? "rotate-180" : ""}`}
@@ -1368,6 +1428,61 @@ function PreviewRow({
 
       {expanded && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-6 gap-y-5 border-t border-secondary/60 bg-secondary/5 p-4">
+          <div className="lg:col-span-2">
+            <DetailGroup title="Family structure">
+              <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+                <Field label="Catalogue Page">
+                  <Input
+                    value={row.cells.catalogPage}
+                    onChange={(e) => onChange("catalogPage", e.target.value)}
+                  />
+                </Field>
+                <Field label="Ref lm/W" hint="CRI 80 · 3000K">
+                  <Input
+                    value={row.cells.efficacy}
+                    onChange={(e) => onChange("efficacy", e.target.value)}
+                  />
+                </Field>
+                <Field label="Specific Icons" hint="Icon name or link — one per line" className="col-span-2">
+                  <Textarea
+                    rows={2}
+                    value={row.cells.specificIcons}
+                    onChange={(e) => onChange("specificIcons", e.target.value)}
+                  />
+                </Field>
+              </div>
+              <Field
+                label="Configurations"
+                hint="Parameter: CODE=Label; CODE=Label — * marks the default, add (not in code) after the parameter for description-only"
+              >
+                <Textarea
+                  rows={6}
+                  className="font-mono text-xs"
+                  value={row.cells.configurations}
+                  onChange={(e) => onChange("configurations", e.target.value)}
+                />
+              </Field>
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+                <Field label="Luminaires" hint="CODE | Variant | W | Dimensions | Lumens (empty = W × lm/W)">
+                  <Textarea
+                    rows={5}
+                    className="font-mono text-xs"
+                    value={row.cells.luminaires}
+                    onChange={(e) => onChange("luminaires", e.target.value)}
+                  />
+                </Field>
+                <Field label="Accessories" hint="Group > CODE: Description">
+                  <Textarea
+                    rows={5}
+                    className="font-mono text-xs"
+                    value={row.cells.accessories}
+                    onChange={(e) => onChange("accessories", e.target.value)}
+                  />
+                </Field>
+              </div>
+            </DetailGroup>
+          </div>
+
           <DetailGroup title="Content">
             <Field label="Description">
               <Textarea
@@ -1449,7 +1564,7 @@ function PreviewRow({
           </DetailGroup>
 
           <div className="lg:col-span-2">
-            <DetailGroup title="Common to all products">
+            <DetailGroup title="Common to all families">
               <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
                 <CommonBlock
                   title="Common Specs"

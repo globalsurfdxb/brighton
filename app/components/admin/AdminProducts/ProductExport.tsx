@@ -71,7 +71,7 @@ export default function ProductExport({ categories }: { categories: Option[] }) 
         setProducts(data);
         setSelected(new Set());
       })
-      .catch(() => toast.error("Failed to load products"))
+      .catch(() => toast.error("Failed to load families"))
       .finally(() => setLoadedQuery(query));
   }, [query]);
 
@@ -119,7 +119,7 @@ export default function ProductExport({ categories }: { categories: Option[] }) 
       const fileName =
         res.headers
           .get("Content-Disposition")
-          ?.match(/filename="(.+)"/)?.[1] ?? "products.csv";
+          ?.match(/filename="(.+)"/)?.[1] ?? "families.csv";
       const url = URL.createObjectURL(await res.blob());
       const link = document.createElement("a");
       link.href = url;
@@ -148,7 +148,7 @@ export default function ProductExport({ categories }: { categories: Option[] }) 
         next.delete(deleteTarget._id);
         return next;
       });
-      toast.success("Product deleted");
+      toast.success("Family deleted");
     } catch {
       toast.error("Failed to delete");
     } finally {
@@ -190,13 +190,13 @@ export default function ProductExport({ categories }: { categories: Option[] }) 
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div className="flex flex-col gap-2">
-          <Label className="font-bold">Category</Label>
+          <Label className="font-bold">Area</Label>
           <Select value={categoryId} onValueChange={changeCategory}>
             <SelectTrigger>
-              <SelectValue placeholder="All categories" />
+              <SelectValue placeholder="All areas" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL}>All categories</SelectItem>
+              <SelectItem value={ALL}>All areas</SelectItem>
               {categories.map((c) => (
                 <SelectItem key={c._id} value={c._id}>
                   {c.title}
@@ -206,17 +206,17 @@ export default function ProductExport({ categories }: { categories: Option[] }) 
           </Select>
         </div>
         <div className="flex flex-col gap-2">
-          <Label className="font-bold">Sub Category</Label>
+          <Label className="font-bold">Category</Label>
           <Select
             value={subCategoryId}
             onValueChange={setSubCategoryId}
             disabled={categoryId === ALL}
           >
             <SelectTrigger>
-              <SelectValue placeholder="All sub categories" />
+              <SelectValue placeholder="All categories" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL}>All sub categories</SelectItem>
+              <SelectItem value={ALL}>All categories</SelectItem>
               {subCategories.map((s) => (
                 <SelectItem key={s._id} value={s._id}>
                   {s.title}
@@ -230,7 +230,7 @@ export default function ProductExport({ categories }: { categories: Option[] }) 
           <SearchInput
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Product name or code"
+            placeholder="Family name or code prefix"
           />
         </div>
       </div>
@@ -243,20 +243,20 @@ export default function ProductExport({ categories }: { categories: Option[] }) 
             checked={allFilteredSelected}
             onChange={toggleAllFiltered}
             disabled={filtered.length === 0}
-            aria-label="Select all listed products"
+            aria-label="Select all listed families"
           />
-          <span>Product</span>
+          <span>Family</span>
           <span>Code</span>
+          <span>Area</span>
           <span>Category</span>
-          <span>Sub Category</span>
           <span>Status</span>
           <span className="text-center">Delete</span>
         </div>
         <div className="max-h-[520px] overflow-y-auto">
           {isLoading ? (
-            <p className="px-4 py-6 text-sm text-black/40">Loading products...</p>
+            <p className="px-4 py-6 text-sm text-black/40">Loading families...</p>
           ) : filtered.length === 0 ? (
-            <p className="px-4 py-6 text-sm text-black/40">No products found.</p>
+            <p className="px-4 py-6 text-sm text-black/40">No families found.</p>
           ) : (
             filtered.map((p) => (
               <label
@@ -269,7 +269,7 @@ export default function ProductExport({ categories }: { categories: Option[] }) 
                   checked={selected.has(p._id)}
                   onChange={() => toggleOne(p._id)}
                 />
-                <span className="truncate">{p.title || "Untitled product"}</span>
+                <span className="truncate">{p.title || "Untitled family"}</span>
                 <span className="truncate text-description-color">
                   {p.productCode || "—"}
                 </span>
@@ -291,8 +291,8 @@ export default function ProductExport({ categories }: { categories: Option[] }) 
                 </span>
                 <button
                   type="button"
-                  title="Delete product"
-                  aria-label={`Delete ${p.title || "Untitled product"}`}
+                  title="Delete family"
+                  aria-label={`Delete ${p.title || "Untitled family"}`}
                   className="justify-self-center"
                   onClick={(e) => {
                     // the row is a <label>; stop it toggling selection
@@ -325,7 +325,7 @@ export default function ProductExport({ categories }: { categories: Option[] }) 
           <p className="text-md text-description-color">
             Are you sure you want to delete{" "}
             <span className="font-semibold font-tasa text-primary font-itc-medium">
-              {deleteTarget?.title || "Untitled product"}
+              {deleteTarget?.title || "Untitled family"}
             </span>
             ? This cannot be undone.
           </p>
