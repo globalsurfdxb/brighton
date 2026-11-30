@@ -107,7 +107,7 @@ function RowActions({
 }
 
 const TABS = [
-  { key: "category", label: "Category", icon: FolderTree },
+  { key: "category", label: "Areas", icon: FolderTree },
   { key: "configuration", label: "Configuration", icon: SlidersHorizontal },
   { key: "masterData", label: "Master Data", icon: Database },
   { key: "qrGenerated", label: "QR Generated", icon: QrCode },
@@ -142,6 +142,7 @@ type ConfigCategory = {
   order: number;
   previewType: "none" | "shape" | "swatch" | "size" | "beam" | "gradient";
   isCommon?: boolean;
+  inCode?: boolean;
 };
 type ConfigOption = {
   _id: string;
@@ -150,6 +151,7 @@ type ConfigOption = {
   label: string;
   code: string;
   swatchColor?: string;
+  efficacyOffset?: number;
   tooltip: {
     label: string;
     meta?: string;
@@ -193,7 +195,7 @@ type DeleteTarget = {
 };
 
 const deleteLabels: Record<DeleteTarget["type"], string> = {
-  category: "Category",
+  category: "Area",
   configCategory: "Config Category",
   configOption: "Config Option",
   spec: "Spec",
@@ -319,7 +321,7 @@ function SortableConfigCategoryCard({
       ref={setNodeRef}
       style={style}
       onClick={onSelect}
-      className={`cursor-pointer flex items-center gap-10 border rounded-md px-4 py-2 transition-all ${
+      className={`cursor-pointer flex h-full min-w-0 items-center gap-4 border rounded-md px-4 py-3 transition-colors ${
         isActive ? "border-primary bg-primary text-white" : "border-secondary/60"
       }`}
     >
@@ -328,17 +330,17 @@ function SortableConfigCategoryCard({
         {...attributes}
         {...listeners}
         onClick={(e) => e.stopPropagation()}
-        className="cursor-grab active:cursor-grabbing touch-none"
+        className="cursor-grab active:cursor-grabbing touch-none shrink-0"
         aria-label="Drag to reorder"
       >
         <RiDraggable size={18} />
       </button>
-      <div className="flex flex-col gap-1">
-        <span className="text-md font-itc-medium flex items-center gap-2">
-          {configCategory.title}
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="text-md font-itc-medium flex min-w-0 items-center gap-2">
+          <span className="truncate">{configCategory.title}</span>
           {configCategory.isCommon && (
             <span
-              className={`text-[10px] font-itc-medium uppercase text-trim rounded-full px-2 py-1.5 border ml-5 ${
+              className={`text-[10px] font-itc-medium uppercase text-trim rounded-full px-2 py-1.5 border shrink-0 ${
                 isActive
                   ? "border-white text-white"
                   : "border-primary text-primary"
@@ -348,11 +350,12 @@ function SortableConfigCategoryCard({
             </span>
           )}
         </span>
-        <span className="text-xs">
+        <span className="truncate text-xs">
           Preview Type: {configCategory.previewType.toUpperCase()}
+          {configCategory.inCode === false && " · Not in product code"}
         </span>
       </div>
-      <div className="flex items-center gap-4">
+      <div className="flex shrink-0 items-center gap-4">
         <button
           type="button"
           className="cursor-pointer hover:scale-110 transition-all"
@@ -791,11 +794,11 @@ export default function ProductsMainPage() {
         <div className="admin-list-scroll -mr-3 flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto pb-1 pr-3">
           {activeTab === "category" && (
             <AdminSectionCard
-              title="Categories"
+              title="Areas"
               count={categories.length}
               actions={
                 <AdminButton icon={Plus} onClick={() => setCategoryDialog("new")}>
-                  Add Category
+                  Add Area
                 </AdminButton>
               }
             >
@@ -858,7 +861,7 @@ export default function ProductsMainPage() {
                       items={configCategories.map((c) => c._id)}
                       strategy={rectSortingStrategy}
                     >
-                      <div className="flex flex-wrap gap-2">
+                      <div className="grid grid-cols-2 gap-2 lg:grid-cols-3 2xl:grid-cols-4">
                         {configCategories.map((cc) => (
                           <SortableConfigCategoryCard
                             key={cc._id}
@@ -1274,7 +1277,7 @@ function CategoryFormDialog({
             body: JSON.stringify(data),
           });
       if (!res.ok) return toast.error("Failed to save category");
-      toast.success(initial ? "Category updated" : "Category added");
+      toast.success(initial ? "Area updated" : "Area added");
       onSaved();
     } catch (e) {
       console.error(e);
@@ -1289,7 +1292,7 @@ function CategoryFormDialog({
       <DialogContent className="min-w-[50vw]">
         <DialogHeader>
           <DialogTitle className="!text-xl !font-itc-medium">
-            {initial ? "Edit Category" : "Add Category"}
+            {initial ? "Edit Area" : "Add Area"}
           </DialogTitle>
         </DialogHeader>
         <form
@@ -1620,13 +1623,19 @@ function ConfigCategoryFormDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  type FormValues = { title: string; previewType: string; isCommon: boolean };
+  type FormValues = {
+    title: string;
+    previewType: string;
+    isCommon: boolean;
+    inCode: boolean;
+  };
 
   const { register, control, handleSubmit } = useForm<FormValues>({
     defaultValues: {
       title: initial?.title ?? "",
       previewType: initial?.previewType ?? "none",
       isCommon: initial?.isCommon ?? false,
+      inCode: initial?.inCode ?? true,
     },
   });
   const [isSaving, setIsSaving] = useState(false);
@@ -1733,9 +1742,31 @@ function ConfigCategoryFormDialog({
             </Label>
           </div>
           <span className="text-xs text-description-color -mt-2">
-            Shows up pre-ticked under Second Section → Common Configurations
-            on every product, with all of this category&apos;s options
-            included. Admins can untick it per product to exclude it.
+            Shows up pre-ticked under Code Legend &amp; Configurator → Common
+            Configurations on every family, with all of this category&apos;s
+            options included (the first option is the default). Admins can
+            untick it per family to exclude it.
+          </span>
+          <div className="flex items-center gap-2">
+            <Controller
+              name="inCode"
+              control={control}
+              render={({ field }) => (
+                <input
+                  type="checkbox"
+                  className="size-4"
+                  checked={field.value}
+                  onChange={(e) => field.onChange(e.target.checked)}
+                />
+              )}
+            />
+            <Label className="font-bold text-trim">
+              In product code (when used as common)
+            </Label>
+          </div>
+          <span className="text-xs text-description-color -mt-2">
+            Untick for parameters that only change the description, like CRI
+            and Control Type in the client&apos;s Code Legend.
           </span>
           <DialogFooter>
             <CustomButton
@@ -1787,6 +1818,7 @@ function ConfigOptionFormDialog({
     sizeWidth: string;
     sizeHeight: string;
     beamAngle: string;
+    efficacyOffset: string;
   };
 
   const { register, control, handleSubmit, watch, setValue } =
@@ -1804,6 +1836,7 @@ function ConfigOptionFormDialog({
         sizeHeight:
           initial?.tooltip?.preview?.sizeBox?.height?.toString() ?? "",
         beamAngle: initial?.tooltip?.preview?.beamAngle?.toString() ?? "",
+        efficacyOffset: initial?.efficacyOffset?.toString() ?? "",
       },
     });
   const [isSaving, setIsSaving] = useState(false);
@@ -1838,6 +1871,11 @@ function ConfigOptionFormDialog({
         label: data.label,
         code: data.code,
         swatchColor: data.swatchColor || undefined,
+        efficacyOffset:
+          data.efficacyOffset.trim() === "" ||
+          Number.isNaN(Number(data.efficacyOffset))
+            ? null
+            : Number(data.efficacyOffset),
         tooltip: {
           label: data.tooltipLabel,
           meta: data.tooltipMeta || undefined,
@@ -1958,6 +1996,15 @@ function ConfigOptionFormDialog({
             <Input
               {...register("tooltipMeta")}
               placeholder="Optional subtitle"
+            />
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label className="font-bold">lm/W Offset</Label>
+            <Input
+              {...register("efficacyOffset")}
+              inputMode="decimal"
+              placeholder="e.g. 5 for 4000K, -10 for CRI 90 (empty if none)"
             />
           </div>
 

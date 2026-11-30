@@ -44,6 +44,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { ImageUploader } from "@/components/ui/image-uploader";
 import CustomButton from "../../client/common/CustomButton";
@@ -69,6 +76,8 @@ type ProductListItem = {
   productCode?: string;
   isHidden?: boolean;
   subCategory?: { _id: string; title: string };
+  variants?: unknown[];
+  catalogPage?: number;
 };
 
 type DeleteTarget = {
@@ -78,14 +87,14 @@ type DeleteTarget = {
 };
 
 const TABS = [
-  { key: "products", label: "Products", icon: Package },
-  { key: "subcategories", label: "Subcategories", icon: Layers },
+  { key: "products", label: "Families", icon: Package },
+  { key: "subcategories", label: "Categories", icon: Layers },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
 const deleteLabels: Record<DeleteTarget["type"], string> = {
-  subcategory: "Subcategory",
-  product: "Product",
+  subcategory: "Category",
+  product: "Family",
 };
 
 function SortableSubCategoryCard({
@@ -170,6 +179,10 @@ export default function CategoryProductsPage() {
   const [category, setCategory] = useState<Category | null>(null);
   const [subCategories, setSubCategories] = useState<SubCategory[]>([]);
   const [products, setProducts] = useState<ProductListItem[]>([]);
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const visibleProducts = categoryFilter
+    ? products.filter((p) => p.subCategory?._id === categoryFilter)
+    : products;
 
   const [subCategoryDialog, setSubCategoryDialog] = useState<
     SubCategory | null | "new"
@@ -195,7 +208,7 @@ export default function CategoryProductsPage() {
       body: JSON.stringify({ ids: reordered.map((s) => s._id) }),
     });
     if (res.ok) {
-      toast.success("Subcategory order updated");
+      toast.success("Category order updated");
     } else {
       toast.error("Failed to save order");
       if (category) fetchSubCategories(category._id);
@@ -248,11 +261,11 @@ export default function CategoryProductsPage() {
         body: JSON.stringify({ isHidden: !product.isHidden }),
       });
       const data = await res.json();
-      if (!res.ok) return toast.error("Failed to update product");
+      if (!res.ok) return toast.error("Failed to update family");
       setProducts((prev) =>
         prev.map((p) => (p._id === data._id ? { ...p, ...data } : p)),
       );
-      toast.success(data.isHidden ? "Product hidden" : "Product shown");
+      toast.success(data.isHidden ? "Family hidden" : "Family shown");
     } catch (err) {
       console.error(err);
       toast.error("Something went wrong");
@@ -307,11 +320,19 @@ export default function CategoryProductsPage() {
 
       {activeTab === "products" && (
         <ReorderableList
-          title={`${category.title} Products`}
-          noun="products"
-          items={products}
-          onItemsChange={setProducts}
-          searchPlaceholder="Search name, code or sub category"
+          title={`${category.title} Families`}
+          noun="families"
+          items={visibleProducts}
+          onItemsChange={(next) =>
+            setProducts((prev) => {
+              if (!categoryFilter) return next;
+              const queue = [...next];
+              return prev.map((p) =>
+                p.subCategory?._id === categoryFilter ? queue.shift()! : p,
+              );
+            })
+          }
+          searchPlaceholder="Search family, code prefix or category"
           getSearchValues={(product) => [
             product.title,
             product.productCode,
@@ -323,22 +344,55 @@ export default function CategoryProductsPage() {
             router.push(`/4dm1n-br1ght0n/products/${params.category}/${product._id}`)
           }
           headerActions={
+            <>
+            <Select
+              value={categoryFilter || "all"}
+              onValueChange={(v) => setCategoryFilter(v === "all" ? "" : v)}
+            >
+              <SelectTrigger className="h-9 w-64 cursor-pointer">
+                <SelectValue placeholder="All categories" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem className="cursor-pointer" value="all">
+                  All categories ({products.length})
+                </SelectItem>
+                {subCategories.map((sub) => (
+                  <SelectItem
+                    className="cursor-pointer"
+                    key={sub._id}
+                    value={sub._id}
+                  >
+                    {sub.title} (
+                    {products.filter((p) => p.subCategory?._id === sub._id).length}
+                    )
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <AdminButton
               icon={Plus}
               onClick={() =>
                 router.push(`/4dm1n-br1ght0n/products/${params.category}/new`)
               }
             >
-              Add Product
+              Add Family
             </AdminButton>
+            </>
           }
           renderContent={(product) => (
             <div className="flex flex-col items-start">
               <span className="text-md font-itc-medium leading-tight">
-                {product.title || "Untitled Product"}
+                {product.title || "Untitled Family"}
               </span>
               <span className="mt-0.5 text-[12px] leading-tight text-description-color font-itc-book">
-                {[product.productCode, product.subCategory?.title]
+                {[
+                  product.productCode && `BR-${product.productCode}`,
+                  product.subCategory?.title,
+                  product.variants?.length
+                    ? `${product.variants.length} luminaires`
+                    : "",
+                  product.catalogPage ? `p. ${product.catalogPage}` : "",
+                ]
                   .filter(Boolean)
                   .join(" · ")}
               </span>
@@ -397,10 +451,10 @@ export default function CategoryProductsPage() {
                   setDeleteTarget({
                     type: "product",
                     id: product._id,
-                    label: product.title || "Untitled Product",
+                    label: product.title || "Untitled Family",
                   });
                 }}
-                title="Delete product"
+                title="Delete family"
               >
                 <RiDeleteBinLine
                   className="text-red-400 hover:text-red-600"
@@ -415,18 +469,18 @@ export default function CategoryProductsPage() {
       {activeTab === "subcategories" && (
         <div className="admin-list-scroll -mr-3 min-h-0 flex-1 overflow-y-auto pb-1 pr-3">
           <AdminSectionCard
-            title={`${category.title} Subcategories`}
+            title={`${category.title} Categories`}
             count={subCategories.length}
-            description="Drag to reorder. The order is used for the subcategory tabs on the website."
+            description="Drag to reorder. The order is used for the category tabs on the website."
             actions={
               <AdminButton icon={Plus} onClick={() => setSubCategoryDialog("new")}>
-                Add Subcategory
+                Add Category
               </AdminButton>
             }
           >
             {subCategories.length === 0 ? (
               <p className="rounded-lg border border-dashed border-secondary/70 py-8 text-center text-sm text-description-color">
-                No subcategories added yet.
+                No categories added yet.
               </p>
             ) : (
               <DndContext
@@ -557,8 +611,8 @@ function SubCategoryFormDialog({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
           });
-      if (!res.ok) return toast.error("Failed to save subcategory");
-      toast.success(initial ? "Subcategory updated" : "Subcategory added");
+      if (!res.ok) return toast.error("Failed to save category");
+      toast.success(initial ? "Category updated" : "Category added");
       onSaved();
     } catch (e) {
       console.error(e);
@@ -573,7 +627,7 @@ function SubCategoryFormDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="!text-xl !font-itc-medium">
-            {initial ? "Edit Subcategory" : "Add Subcategory"}
+            {initial ? "Edit Category" : "Add Category"}
           </DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">

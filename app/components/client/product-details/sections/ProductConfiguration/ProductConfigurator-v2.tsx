@@ -100,17 +100,22 @@ export default function ProductConfigurator({ product }: { product: Product }) {
   );
 
   const productCode = useMemo(() => {
-    const codeParts = [
+    const printed = selectedOptions
+      .filter(
+        (s) =>
+          s.configuration.inCode !== false && (!s.option || s.option.code),
+      )
+      .map((s) => ({
+        isSize: configKey(s.configuration) === "size",
+        code: s.option?.code || "X",
+      }));
+    const base = [
       "BR",
       product.productCode,
-      ...selectedOptions
-        // Size stays selectable and keeps every other effect it has —
-        // it just doesn't appear in the printed/displayed code itself.
-        .filter((s) => configKey(s.configuration) !== "size")
-        .map((s) => s.option?.code)
-        .filter(Boolean),
-    ];
-    return codeParts.join("-");
+      ...printed.filter((s) => !s.isSize).map((s) => s.code),
+    ].join("-");
+    const suffix = printed.find((s) => s.isSize)?.code;
+    return suffix ? `${base}/${suffix}` : base;
   }, [product.productCode, selectedOptions]);
 
   const summary = useMemo(

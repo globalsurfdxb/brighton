@@ -133,7 +133,7 @@ export default function ProductBanner({ product }: { product: Product }) {
       .filter((c) => c.enabled)
       .sort((a, b) => a.spec.order - b.spec.order)
       .map((c) => c.spec.label),
-  ];
+  ].slice(0, 4);
   const [activeIndex, setActiveIndex] = useState(0);
   const activeImage = images[activeIndex] ?? { src: "", alt: name };
   const [isZooming, setIsZooming] = useState(false);

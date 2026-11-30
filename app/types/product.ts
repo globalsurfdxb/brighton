@@ -54,6 +54,8 @@ export interface ConfigCategory {
   _id: string;
   title: string;
   previewType: PreviewType;
+  isCommon?: boolean;
+  inCode?: boolean;
 }
 
 export interface ConfigOption {
@@ -62,6 +64,7 @@ export interface ConfigOption {
   label: string;
   code: string;
   swatchColor?: string;
+  efficacyOffset?: number;
   tooltip: {
     label: string;
     meta?: string;
@@ -103,6 +106,21 @@ export interface ProductConfiguration {
   category: ConfigCategory;
   options: ConfigOption[];
   defaultOption?: ConfigOption;
+  inCode?: boolean;
+}
+
+export interface ProductVariant {
+  code: string;
+  label: string;
+  wattage?: number;
+  dimensions: string;
+  lumens?: number;
+}
+
+export interface ProductAccessory {
+  group: string;
+  code: string;
+  description: string;
 }
 
 export interface ProductSpecTableItem {
@@ -148,6 +166,10 @@ export interface Product {
   showHoverInGallery?: boolean;
   productCode: string;
   featured: boolean;
+  catalogPage?: number;
+  efficacy?: number;
+  variants?: ProductVariant[];
+  accessories?: ProductAccessory[];
 
   description: string;
   specs: {
