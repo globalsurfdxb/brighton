@@ -54,6 +54,7 @@ type ConfigCategory = {
   title: string;
   previewType: string;
   isCommon?: boolean;
+  inCode?: boolean;
 };
 type ConfigOption = { _id: string; label: string; code: string };
 type SubCategoryOption = { _id: string; title: string };
@@ -62,6 +63,22 @@ type IconOption = { _id: string; image: string; isCommon?: boolean };
 
 type GallerySource = "thumb" | "hover";
 type GalleryImage = { image: string; imageAlt: string; source?: GallerySource };
+
+type VariantRow = {
+  code: string;
+  label: string;
+  wattage: string;
+  dimensions: string;
+  lumens: string;
+};
+
+const toNumberOrNull = (v: string | number | null | undefined) =>
+  v === "" || v === null || v === undefined || Number.isNaN(Number(v))
+    ? null
+    : Number(v);
+
+const toFormString = (v: unknown) =>
+  v === null || v === undefined ? "" : String(v);
 
 type ProductForm = {
   title: string;
@@ -76,6 +93,10 @@ type ProductForm = {
   showHoverInGallery: boolean;
   productCode: string;
   featured: boolean;
+  catalogPage: string;
+  efficacy: string;
+  variants: VariantRow[];
+  accessories: { group: string; code: string; description: string }[];
   description: string;
   specs: {
     common: { spec: string; enabled: boolean }[];
@@ -90,6 +111,7 @@ type ProductForm = {
       category: string;
       options: string[];
       defaultOption: string;
+      inCode: boolean;
     }[];
     commonConfigurations: { category: string; enabled: boolean }[];
   };
@@ -128,6 +150,10 @@ const defaultValues: ProductForm = {
   showHoverInGallery: true,
   productCode: "",
   featured: false,
+  catalogPage: "",
+  efficacy: "",
+  variants: [],
+  accessories: [],
   description: "",
   specs: { common: [], custom: [] },
   images: [
@@ -207,6 +233,37 @@ function Divider({ className = "" }: { className?: string }) {
   return <div className={`h-px w-full bg-secondary ${className}`} />;
 }
 
+function FieldGroup({
+  title,
+  hint,
+  actions,
+  children,
+}: {
+  title: string;
+  hint?: React.ReactNode;
+  actions?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="overflow-hidden rounded-lg border border-secondary/60 bg-white">
+      <header className="flex items-center justify-between gap-4 border-b border-secondary/60 bg-cream-background/60 px-4 py-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h3 className="text-sm font-semibold text-primary">{title}</h3>
+          {hint && (
+            <p className="text-xs leading-relaxed text-description-color">
+              {hint}
+            </p>
+          )}
+        </div>
+        {actions && (
+          <div className="flex shrink-0 items-center gap-2">{actions}</div>
+        )}
+      </header>
+      <div className="flex flex-col gap-4 p-4">{children}</div>
+    </section>
+  );
+}
+
 /** Keep a thumb/hover slot in the gallery exactly when its checkbox is ticked. */
 function withGallerySlots(
   images: GalleryImage[],
@@ -284,7 +341,7 @@ function SortableCard({
   return (
     <div
       ref={setNodeRef}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
       className={className}
     >
       {children(handle)}
@@ -332,6 +389,8 @@ export default function ProductDetailPage() {
     control,
     name: "fourthSection",
   });
+  const variantsArray = useFieldArray({ control, name: "variants" });
+  const accessoriesArray = useFieldArray({ control, name: "accessories" });
 
   const showThumbInGallery = watch("showThumbInGallery");
   const showHoverInGallery = watch("showHoverInGallery");
@@ -389,7 +448,7 @@ export default function ProductDetailPage() {
   const fetchProduct = async () => {
     try {
       const res = await fetch(`/api/admin/products/${params.id}`);
-      if (!res.ok) return toast.error("Failed to load product");
+      if (!res.ok) return toast.error("Failed to load family");
       const data = await res.json();
       reset({
         ...defaultValues,
@@ -398,6 +457,20 @@ export default function ProductDetailPage() {
         subCategory: data.subCategory?._id ?? data.subCategory,
         showThumbInGallery: data.showThumbInGallery ?? true,
         showHoverInGallery: data.showHoverInGallery ?? true,
+        catalogPage: toFormString(data.catalogPage),
+        efficacy: toFormString(data.efficacy),
+        variants: (data.variants ?? []).map((v: Partial<Record<keyof VariantRow, string | number>>) => ({
+          code: v.code ?? "",
+          label: v.label ?? "",
+          wattage: toFormString(v.wattage),
+          dimensions: v.dimensions ?? "",
+          lumens: toFormString(v.lumens),
+        })),
+        accessories: (data.accessories ?? []).map((a: Partial<ProductForm["accessories"][number]>) => ({
+          group: a.group ?? "",
+          code: a.code ?? "",
+          description: a.description ?? "",
+        })),
         specs: {
           common: (data.specs?.common ?? []).map((c: any) => ({
             spec: c.spec?._id ?? c.spec,
@@ -427,6 +500,7 @@ export default function ProductDetailPage() {
               category: c.category?._id ?? c.category,
               options: (c.options ?? []).map((o: any) => o._id ?? o),
               defaultOption: c.defaultOption?._id ?? c.defaultOption ?? "",
+              inCode: c.inCode ?? true,
             }),
           ),
           commonConfigurations: (
@@ -476,7 +550,7 @@ export default function ProductDetailPage() {
       });
     } catch (e) {
       console.error(e);
-      toast.error("Failed to load product");
+      toast.error("Failed to load family");
     }
   };
 
@@ -499,6 +573,20 @@ export default function ProductDetailPage() {
     try {
       const payload = {
         ...formData,
+        catalogPage: toNumberOrNull(formData.catalogPage),
+        efficacy: toNumberOrNull(formData.efficacy),
+        variants: formData.variants.map((v) => ({
+          code: v.code.trim(),
+          label: v.label.trim(),
+          wattage: toNumberOrNull(v.wattage),
+          dimensions: v.dimensions.trim(),
+          lumens: toNumberOrNull(v.lumens),
+        })),
+        accessories: formData.accessories.map((a) => ({
+          group: a.group.trim(),
+          code: a.code.trim(),
+          description: a.description.trim(),
+        })),
         secondSection: {
           ...formData.secondSection,
           // resolve against the live common-category list so newly marked
@@ -559,9 +647,9 @@ export default function ProductDetailPage() {
           });
 
       const data = await res.json();
-      if (!res.ok) return toast.error(data.error || "Failed to save product");
+      if (!res.ok) return toast.error(data.error || "Failed to save family");
 
-      toast.success(isNew ? "Product added" : "Product updated");
+      toast.success(isNew ? "Family added" : "Family updated");
       markClean();
       if (isNew && data?._id) {
         router.replace(
@@ -581,6 +669,23 @@ export default function ProductDetailPage() {
   const nonCommonIcons = allIcons.filter((i) => !i.isCommon);
 
   const watchedConfigurations = watch("secondSection.configurations");
+  const slotLabels: string[] = [];
+  let slotCount = 0;
+  let hasSizeSuffix = false;
+  (watchedConfigurations ?? []).forEach((c, idx) => {
+    const title =
+      configCategories.find((cc) => cc._id === c?.category)?.title ?? "";
+    if (c?.inCode === false) slotLabels[idx] = "";
+    else if (slugify(title) === "size") {
+      slotLabels[idx] = "/size";
+      hasSizeSuffix = true;
+    } else slotLabels[idx] = `X${++slotCount}`;
+  });
+  const codeTemplate =
+    [
+      `BR-${watch("productCode") || "XXX"}`,
+      ...slotLabels.filter((s) => s.startsWith("X")),
+    ].join("-") + (hasSizeSuffix ? "/size" : "");
   const watchedCommonSpecs = watch("specs.common");
   const watchedCommonIcons = watch("datasheet.icons.common");
   const watchedPhotometrics = watch("photometrics");
@@ -651,15 +756,16 @@ export default function ProductDetailPage() {
         {/* Key Details */}
         <AdminItemContainer expansion={false}>
           <div className="border-b border-secondary">
-            <Label main>Key Details</Label>
+            <Label main>Family Details</Label>
           </div>
           <div className="p-6 flex flex-col gap-5">
+            <FieldGroup title="Identity">
             <div className="grid grid-cols-2 gap-5">
               <div className="flex flex-col gap-2">
-                <Label className="font-bold">Title</Label>
+                <Label className="font-bold">Family Name</Label>
                 <Input
                   {...register("title", { required: true })}
-                  placeholder="Title"
+                  placeholder="e.g. Spiro"
                 />
               </div>
               <div className="flex flex-col gap-2">
@@ -676,10 +782,22 @@ export default function ProductDetailPage() {
                 </div>
               </div>
             </div>
+            </FieldGroup>
 
+            <FieldGroup
+              title="Classification & Code"
+              hint={
+                <>
+                  Code prefix builds the ordering code (BR-
+                  {watch("productCode") || "XXX"} …). Ref. lm/W is the
+                  client&apos;s efficacy at CRI 80 / 3000K and calculates
+                  lumens for every luminaire row.
+                </>
+              }
+            >
             <div className="grid grid-cols-2 gap-5">
               <div className="flex flex-col gap-2">
-                <Label className="font-bold">Subcategory</Label>
+                <Label className="font-bold">Category</Label>
                 <Controller
                   name="subCategory"
                   control={control}
@@ -690,7 +808,7 @@ export default function ProductDetailPage() {
                       onValueChange={field.onChange}
                     >
                       <SelectTrigger className="cursor-pointer">
-                        <SelectValue placeholder="Select subcategory" />
+                        <SelectValue placeholder="Select category" />
                       </SelectTrigger>
                       <SelectContent>
                         {subCategories.map((sub) => (
@@ -707,8 +825,32 @@ export default function ProductDetailPage() {
                   )}
                 />
               </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div className="flex flex-col gap-2">
+                  <Label className="font-bold">Code Prefix</Label>
+                  <Input {...register("productCode")} placeholder="e.g. SPI" />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Label className="font-bold">Catalogue Page</Label>
+                  <Input
+                    {...register("catalogPage")}
+                    inputMode="numeric"
+                    placeholder="e.g. 70"
+                  />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Label className="font-bold">Ref. lm/W</Label>
+                  <Input
+                    {...register("efficacy")}
+                    inputMode="decimal"
+                    placeholder="CRI 80 · 3000K"
+                  />
+                </div>
+              </div>
             </div>
+            </FieldGroup>
 
+            <FieldGroup title="Card Images">
             <div className="grid grid-cols-2 gap-5">
               <div className="flex flex-col gap-2">
                 <Label className="font-bold">Thumb Image</Label>
@@ -775,14 +917,9 @@ export default function ProductDetailPage() {
                 </div>
               </div>
             </div>
+            </FieldGroup>
 
-            <Divider className="my-1" />
-
-            <div className="flex flex-col gap-2">
-              <Label className="font-bold">Product Code</Label>
-              <Input {...register("productCode")} placeholder="Product Code" />
-            </div>
-
+            <FieldGroup title="Visibility">
               <div className="flex items-center gap-2">
                 <Controller
                   name="featured"
@@ -798,30 +935,25 @@ export default function ProductDetailPage() {
                 />
                 <Label className="font-bold text-trim">Featured</Label>
               </div>
+            </FieldGroup>
           </div>
         </AdminItemContainer>
 
         {/* First section */}
         <AdminItemContainer>
-          <Label main>First Section</Label>
+          <Label main>Overview</Label>
           <div className="p-6 flex flex-col gap-5">
-            <div className="flex flex-col gap-2">
-              <Label className="font-bold">Description</Label>
+            <FieldGroup title="Description">
               <Textarea
                 {...register("description")}
                 placeholder="Description"
               />
-            </div>
+            </FieldGroup>
 
-            <Divider />
-
-            <div className="flex flex-col gap-4">
-              <Label className="font-bold">Specs</Label>
-
-              {/* product-specific specs, unique to this product only */}
-              <div className="rounded-lg border border-secondary/30 p-4 flex flex-col gap-3">
-                <div className="flex items-center justify-between">
-                  <Label className="text-sm">Product Specific Specs</Label>
+              <FieldGroup
+                title="Product Specific Specs"
+                hint="Specs unique to this family only. The product page shows the first 4 specs: these first, then common specs."
+                actions={
                   <button
                     type="button"
                     onClick={() => customSpecsArray.append({ value: "" })}
@@ -830,7 +962,8 @@ export default function ProductDetailPage() {
                   >
                     <RiAddLine size={18} />
                   </button>
-                </div>
+                }
+              >
                 {customSpecsArray.fields.length > 0 ? (
                   <div className="grid grid-cols-2 gap-4">
                     {customSpecsArray.fields.map((field, i) => (
@@ -858,12 +991,13 @@ export default function ProductDetailPage() {
                     No product-specific specs added yet.
                   </p>
                 )}
-              </div>
+              </FieldGroup>
 
               {/* common specs — managed under Products > Master Data, enabled by default */}
-              <div className="rounded-lg border border-secondary/30 p-4 flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-3">
-                  <Label className="text-sm">Common Specs</Label>
+              <FieldGroup
+                title="Common Specs"
+                hint="Managed under Products → Master Data. Untick to exclude from this family."
+                actions={
                   <span className="text-xs text-description-color">
                     {commonSpecs.filter((cs) => {
                       const entry = watchedCommonSpecs?.find(
@@ -873,7 +1007,8 @@ export default function ProductDetailPage() {
                     }).length}{" "}
                     of {commonSpecs.length} enabled
                   </span>
-                </div>
+                }
+              >
                 {commonSpecs.length === 0 ? (
                   <p className="text-sm text-description-color">
                     No common specs added yet. Add some under Products →
@@ -904,14 +1039,12 @@ export default function ProductDetailPage() {
                     })}
                   </div>
                 )}
-              </div>
-            </div>
+              </FieldGroup>
 
-            <Divider />
-
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <Label className="font-bold">Images</Label>
+            <FieldGroup
+              title="Images"
+              hint="Product gallery. Drag to reorder."
+              actions={
                 <button
                   type="button"
                   onClick={() => imagesArray.append({ image: "", imageAlt: "" })}
@@ -920,7 +1053,8 @@ export default function ProductDetailPage() {
                 >
                   <RiAddLine size={18} />
                 </button>
-              </div>
+              }
+            >
               <MultiImageUploader
                 onUpload={(urls) =>
                   urls.forEach((url) =>
@@ -1007,13 +1141,11 @@ export default function ProductDetailPage() {
                   ),
                 )}
               </SortableList>
-            </div>
+            </FieldGroup>
 
-            <Divider />
-
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <Label className="font-bold">Photometric Images</Label>
+            <FieldGroup
+              title="Photometric Images"
+              actions={
                 <button
                   type="button"
                   onClick={() =>
@@ -1028,7 +1160,8 @@ export default function ProductDetailPage() {
                 >
                   <RiAddLine size={18} />
                 </button>
-              </div>
+              }
+            >
               {photometricsArray.fields.length > 0 ? (
                 <SortableList
                   ids={photometricsArray.fields.map((f) => f.id)}
@@ -1080,14 +1213,14 @@ export default function ProductDetailPage() {
                   No photometric images added yet.
                 </p>
               )}
-            </div>
+            </FieldGroup>
           </div>
         </AdminItemContainer>
 
-        {/* Second section — configurations */}
         <AdminItemContainer>
-          <Label main>Second Section</Label>
+          <Label main>Code Legend &amp; Configurator</Label>
           <div className="p-6 flex flex-col gap-5">
+            <FieldGroup title="Heading">
             <div className="flex flex-col gap-2">
               <Label className="font-bold">Title</Label>
               <Input {...register("secondSection.title")} placeholder="Title" />
@@ -1099,13 +1232,13 @@ export default function ProductDetailPage() {
                 placeholder="Description"
               />
             </div>
-
-            <Divider />
+            </FieldGroup>
 
             {/* common config categories — managed under Products > Configuration, enabled by default */}
-            <div className="rounded-lg border border-secondary/30 p-4 flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-3">
-                <Label className="text-sm">Common Configurations</Label>
+            <FieldGroup
+              title="Common Configurations"
+              hint="Includes the category and every one of its current options; the first option is the default. Untick to exclude it from this family."
+              actions={
                 <span className="text-xs text-description-color">
                   {
                     commonConfigCategories.filter((cc) => {
@@ -1117,7 +1250,8 @@ export default function ProductDetailPage() {
                   }{" "}
                   of {commonConfigCategories.length} enabled
                 </span>
-              </div>
+              }
+            >
               {commonConfigCategories.length === 0 ? (
                 <p className="text-sm text-description-color">
                   No common config categories added yet. Add some under
@@ -1145,22 +1279,22 @@ export default function ProductDetailPage() {
                       >
                         {enabled && <RiCheckLine size={14} />}
                         {cc.title}
+                        {cc.inCode === false && (
+                          <span className="text-[11px] opacity-70">
+                            (not in code)
+                          </span>
+                        )}
                       </button>
                     );
                   })}
                 </div>
               )}
-              <span className="text-xs text-description-color">
-                Includes the category and every one of its current options.
-                Untick to exclude it from this product.
-              </span>
-            </div>
+            </FieldGroup>
 
-            <Divider />
-
-            <div className="flex flex-col gap-4">
-              <div className="flex items-center justify-between">
-                <Label className="font-bold">Configurations</Label>
+            <FieldGroup
+              title="Parameters"
+              hint="Drag to reorder. The order sets the code slots X1, X2 … on the product page."
+              actions={
                 <AdminButton
                   icon={Plus}
                   onClick={() =>
@@ -1168,13 +1302,36 @@ export default function ProductDetailPage() {
                       category: "",
                       options: [],
                       defaultOption: "",
+                      inCode: true,
                     })
                   }
                 >
-                  Add Configuration
+                  Add Parameter
                 </AdminButton>
+              }
+            >
+
+              <div className="rounded-lg bg-primary/5 border border-primary/20 px-4 py-3 flex flex-col gap-1">
+                <span className="text-xs text-description-color">
+                  Code template (as in the client&apos;s Code Legend)
+                </span>
+                <span className="font-mono text-sm">
+                  {codeTemplate}
+                </span>
+                <span className="text-xs text-description-color">
+                  Parameters marked &quot;In code&quot; fill slots X1, X2 … in
+                  order. Others (e.g. IP) stay selectable but only change the
+                  description. Size is printed as a suffix (/O1, /H400).
+                  Common parameters (CRI, Control Type) are added
+                  automatically and are not part of the code.
+                </span>
               </div>
 
+              <SortableList
+                ids={configArray.fields.map((f) => f.id)}
+                onMove={configArray.move}
+                className="flex flex-col gap-4"
+              >
               {configArray.fields.map((field, i) => {
                 const selectedConfigCategory = watch(
                   `secondSection.configurations.${i}.category`,
@@ -1187,7 +1344,9 @@ export default function ProductDetailPage() {
                 const searchTerm = optionSearch[field.id] ?? "";
                 const filteredOptions = searchTerm
                   ? availableOptions.filter((opt) =>
-                      opt.label.toLowerCase().includes(searchTerm.toLowerCase()),
+                      `${opt.code} ${opt.label}`
+                    .toLowerCase()
+                    .includes(searchTerm.toLowerCase()),
                     )
                   : availableOptions;
 
@@ -1206,11 +1365,29 @@ export default function ProductDetailPage() {
                 );
 
                 return (
-                  <div
+                  <SortableCard
                     key={field.id}
-                    className="border border-secondary/30 rounded-lg p-5 flex flex-col gap-4"
+                    id={field.id}
+                    className="flex flex-col gap-4 rounded-lg border border-secondary/60 bg-cream-background/30 p-5"
                   >
+                    {(handle) => (
+                    <>
                     <div className="flex items-center justify-between gap-3">
+                      {handle}
+                      <span
+                        className={`w-10 shrink-0 text-center rounded-md border px-2 py-1.5 font-mono text-xs ${
+                          slotLabels[i]
+                            ? "border-primary/40 text-primary"
+                            : "border-secondary/60 text-description-color"
+                        }`}
+                        title={
+                          slotLabels[i]
+                            ? "Code slot"
+                            : "Not in code"
+                        }
+                      >
+                        {slotLabels[i] || "—"}
+                      </span>
                       <div className="flex-1">
                         <Controller
                           name={`secondSection.configurations.${i}.category`}
@@ -1255,6 +1432,21 @@ export default function ProductDetailPage() {
                           )}
                         />
                       </div>
+                      <label className="flex items-center gap-2 shrink-0 cursor-pointer text-sm">
+                        <Controller
+                          name={`secondSection.configurations.${i}.inCode`}
+                          control={control}
+                          render={({ field }) => (
+                            <input
+                              type="checkbox"
+                              className="size-4"
+                              checked={field.value !== false}
+                              onChange={(e) => field.onChange(e.target.checked)}
+                            />
+                          )}
+                        />
+                        In code
+                      </label>
                       <button
                         type="button"
                         onClick={() => configArray.remove(i)}
@@ -1336,6 +1528,11 @@ export default function ProductDetailPage() {
                                         : "border-secondary/60 hover:border-primary/50"
                                     }`}
                                   >
+                                    {opt.code && opt.code !== opt.label && (
+                                      <span className="font-mono opacity-70 mr-1.5">
+                                        {opt.code}
+                                      </span>
+                                    )}
                                     {opt.label}
                                   </button>
                                 );
@@ -1383,7 +1580,9 @@ export default function ProductDetailPage() {
                                           key={o._id}
                                           value={o._id}
                                         >
-                                          {o.label}
+                                          {o.code && o.code !== o.label
+                                            ? `${o.code} · ${o.label}`
+                                            : o.label}
                                         </SelectItem>
                                       ))}
                                   </SelectContent>
@@ -1394,37 +1593,159 @@ export default function ProductDetailPage() {
                         )}
                       </>
                     )}
-                  </div>
+                    </>
+                    )}
+                  </SortableCard>
                 );
               })}
-            </div>
+              </SortableList>
+            </FieldGroup>
           </div>
         </AdminItemContainer>
 
-        {/* Third section */}
         <AdminItemContainer>
-          <Label main>Third Section</Label>
+          <Label main>Luminaires (Variants)</Label>
           <div className="p-6 flex flex-col gap-5">
-            <div className="flex flex-col gap-2">
-              <Label className="font-bold">Title</Label>
-              <Input {...register("thirdSection.title")} placeholder="Title" />
-            </div>
-
-            <Divider />
-
-            <div className="flex items-center justify-between">
-              <Label className="font-bold">Items</Label>
+            <FieldGroup
+              title="Luminaires"
+              hint="One row per luminaire on the client's Luminaires sheet. Leave lumens empty to calculate wattage × Ref. lm/W. Rows show as the Variants table on the product page."
+              actions={
               <AdminButton
                 icon={Plus}
                 onClick={() =>
-                  sectionItemsArray.append({ title: "", items: [] })
+                  variantsArray.append({
+                    code: "",
+                    label: "",
+                    wattage: "",
+                    dimensions: "",
+                    lumens: "",
+                  })
                 }
               >
-                Add Item
+                Add Luminaire
               </AdminButton>
-            </div>
+              }
+            >
+            {variantsArray.fields.length > 0 && (
+              <div className="grid grid-cols-[1.4fr_1.4fr_0.6fr_1.6fr_0.8fr_auto] gap-2 text-xs font-bold text-description-color">
+                <span>Code</span>
+                <span>Variant</span>
+                <span>W</span>
+                <span>Dimensions</span>
+                <span>Lumens</span>
+                <span className="w-9" />
+              </div>
+            )}
+            {variantsArray.fields.map((field, i) => {
+              const w = toNumberOrNull(watch(`variants.${i}.wattage`));
+              const eff = toNumberOrNull(watch("efficacy"));
+              const calc = w && eff ? Math.round((w * eff) / 10) * 10 : null;
+              return (
+                <div
+                  key={field.id}
+                  className="grid grid-cols-[1.4fr_1.4fr_0.6fr_1.6fr_0.8fr_auto] gap-2 items-center"
+                >
+                  <Input {...register(`variants.${i}.code`)} placeholder="BR-SPI 10 R S X X X X" />
+                  <Input {...register(`variants.${i}.label`)} placeholder="10W" />
+                  <Input {...register(`variants.${i}.wattage`)} inputMode="decimal" placeholder="10" />
+                  <Input {...register(`variants.${i}.dimensions`)} placeholder="D 75 × H 100 mm" />
+                  <Input
+                    {...register(`variants.${i}.lumens`)}
+                    inputMode="numeric"
+                    placeholder={calc ? `${calc} (auto)` : "auto"}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => variantsArray.remove(i)}
+                    className={deleteIconBtnClass}
+                    aria-label="Remove luminaire"
+                  >
+                    <RiDeleteBinLine size={18} />
+                  </button>
+                </div>
+              );
+            })}
+            {variantsArray.fields.length === 0 && (
+              <p className="text-sm text-description-color">
+                No luminaires added yet.
+              </p>
+            )}
+            </FieldGroup>
+          </div>
+        </AdminItemContainer>
 
-            <div className="flex flex-col gap-4">
+        <AdminItemContainer>
+          <Label main>Accessories</Label>
+          <div className="p-6 flex flex-col gap-5">
+            <FieldGroup
+              title="Accessories"
+              hint="Items sold separately, from the client's Accessories sheet (drivers, reflectors, kits)."
+              actions={
+              <AdminButton
+                icon={Plus}
+                onClick={() =>
+                  accessoriesArray.append({ group: "", code: "", description: "" })
+                }
+              >
+                Add Accessory
+              </AdminButton>
+              }
+            >
+            {accessoriesArray.fields.length > 0 && (
+              <div className="grid grid-cols-[1fr_1.2fr_2.4fr_auto] gap-2 text-xs font-bold text-description-color">
+                <span>Group</span>
+                <span>Code</span>
+                <span>Description</span>
+                <span className="w-9" />
+              </div>
+            )}
+            {accessoriesArray.fields.map((field, i) => (
+              <div
+                key={field.id}
+                className="grid grid-cols-[1fr_1.2fr_2.4fr_auto] gap-2 items-center"
+              >
+                <Input {...register(`accessories.${i}.group`)} placeholder="Drivers" />
+                <Input {...register(`accessories.${i}.code`)} placeholder="BR-SPI-DR-DALI-10" />
+                <Input {...register(`accessories.${i}.description`)} placeholder="Description" />
+                <button
+                  type="button"
+                  onClick={() => accessoriesArray.remove(i)}
+                  className={deleteIconBtnClass}
+                  aria-label="Remove accessory"
+                >
+                  <RiDeleteBinLine size={18} />
+                </button>
+              </div>
+            ))}
+            {accessoriesArray.fields.length === 0 && (
+              <p className="text-sm text-description-color">
+                No accessories added yet.
+              </p>
+            )}
+            </FieldGroup>
+          </div>
+        </AdminItemContainer>
+
+        <AdminItemContainer>
+          <Label main>Technical Specification</Label>
+          <div className="p-6 flex flex-col gap-5">
+            <FieldGroup title="Heading">
+              <Input {...register("thirdSection.title")} placeholder="Title" />
+            </FieldGroup>
+
+            <FieldGroup
+              title="Items"
+              actions={
+                <AdminButton
+                  icon={Plus}
+                  onClick={() =>
+                    sectionItemsArray.append({ title: "", items: [] })
+                  }
+                >
+                  Add Item
+                </AdminButton>
+              }
+            >
               {sectionItemsArray.fields.map((field, i) => (
                 <ThirdSectionItem
                   key={field.id}
@@ -1434,27 +1755,31 @@ export default function ProductDetailPage() {
                   onRemove={() => sectionItemsArray.remove(i)}
                 />
               ))}
-            </div>
+              {sectionItemsArray.fields.length === 0 && (
+                <p className="text-sm text-description-color">
+                  No items added yet.
+                </p>
+              )}
+            </FieldGroup>
           </div>
         </AdminItemContainer>
 
-        {/* Fourth section — downloadable resource tiles */}
         <AdminItemContainer>
-          <Label main>Fourth Section</Label>
+          <Label main>Downloads</Label>
           <div className="p-6 flex flex-col gap-5">
-            <div className="flex items-center justify-between">
-              <Label className="font-bold">Tiles</Label>
-              <AdminButton
-                icon={Plus}
-                onClick={() =>
-                  fourthSectionArray.append({ title: "", items: [] })
-                }
-              >
-                Add Tile
-              </AdminButton>
-            </div>
-
-            <div className="flex flex-col gap-4">
+            <FieldGroup
+              title="Tiles"
+              actions={
+                <AdminButton
+                  icon={Plus}
+                  onClick={() =>
+                    fourthSectionArray.append({ title: "", items: [] })
+                  }
+                >
+                  Add Tile
+                </AdminButton>
+              }
+            >
               {fourthSectionArray.fields.map((field, i) => (
                 <FourthSectionTile
                   key={field.id}
@@ -1467,12 +1792,12 @@ export default function ProductDetailPage() {
                   onRemove={() => fourthSectionArray.remove(i)}
                 />
               ))}
-            </div>
             {fourthSectionArray.fields.length === 0 && (
               <p className="text-sm text-description-color">
                 No tiles added yet.
               </p>
             )}
+            </FieldGroup>
           </div>
         </AdminItemContainer>
 
@@ -1480,8 +1805,7 @@ export default function ProductDetailPage() {
         <AdminItemContainer>
           <Label main>Datasheet</Label>
           <div className="p-6 flex flex-col gap-5">
-            <div className="flex flex-col gap-2">
-              <Label className="font-bold">Datasheet Image</Label>
+            <FieldGroup title="Datasheet Image">
               <Controller
                 name="datasheet.image"
                 control={control}
@@ -1489,16 +1813,12 @@ export default function ProductDetailPage() {
                   <ImageUploader value={field.value} onChange={field.onChange} />
                 )}
               />
-            </div>
+            </FieldGroup>
 
-            <Divider />
-
-            <div className="flex flex-col gap-2">
-              <Label className="font-bold">Photometric</Label>
-              <span className="text-xs text-description-color">
-                Shown under the specifications on the generated datasheet PDF.
-                Choose from this product&apos;s Photometric Images above.
-              </span>
+            <FieldGroup
+              title="Photometric"
+              hint="Shown under the specifications on the generated datasheet PDF. Choose from this product's Photometric Images above."
+            >
               <Controller
                 name="datasheet.photometric"
                 control={control}
@@ -1549,16 +1869,12 @@ export default function ProductDetailPage() {
                   );
                 }}
               />
-            </div>
+            </FieldGroup>
 
-            <Divider />
-
-            <div className="flex flex-col gap-2">
-              <Label className="font-bold">Installation Guide</Label>
-              <span className="text-xs text-description-color">
-                Used by the QR code on the generated datasheet PDF — the QR
-                only appears when a guide is uploaded here.
-              </span>
+            <FieldGroup
+              title="Installation Guide"
+              hint="Used by the QR code on the generated datasheet PDF — the QR only appears when a guide is uploaded here."
+            >
               <Controller
                 name="datasheet.installationGuide.link"
                 control={control}
@@ -1577,17 +1893,13 @@ export default function ProductDetailPage() {
                   {watch("datasheet.installationGuide.size")}
                 </span>
               ) : null}
-            </div>
-
-            <Divider />
-
-            <div className="flex flex-col gap-4">
-              <Label className="font-bold">Icons</Label>
+            </FieldGroup>
 
               {/* common icons — managed under Products > Master Data > Icons, enabled by default */}
-              <div className="rounded-lg border border-secondary/30 p-4 flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-3">
-                  <Label className="text-sm">Common Icons</Label>
+              <FieldGroup
+                title="Common Icons"
+                hint="Managed under Products → Master Data → Icons. Untick to exclude from this family."
+                actions={
                   <span className="text-xs text-description-color">
                     {commonIcons.filter((ci) => {
                       const entry = watchedCommonIcons?.find(
@@ -1597,7 +1909,8 @@ export default function ProductDetailPage() {
                     }).length}{" "}
                     of {commonIcons.length} enabled
                   </span>
-                </div>
+                }
+              >
                 {commonIcons.length === 0 ? (
                   <p className="text-sm text-description-color">
                     No common icons added yet. Add some under Products →
@@ -1639,17 +1952,19 @@ export default function ProductDetailPage() {
                     })}
                   </div>
                 )}
-              </div>
+              </FieldGroup>
 
               {/* product-specific icons, picked from the non-common master list */}
-              <div className="rounded-lg border border-secondary/30 p-4 flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-3">
-                  <Label className="text-sm">Product Specific Icons</Label>
+              <FieldGroup
+                title="Product Specific Icons"
+                hint="Pick extra icons for this family only."
+                actions={
                   <span className="text-xs text-description-color">
                     {watchedSpecificIcons?.length ?? 0} of{" "}
                     {nonCommonIcons.length} selected
                   </span>
-                </div>
+                }
+              >
                 {nonCommonIcons.length === 0 ? (
                   <p className="text-sm text-description-color">
                     No non-common icons added yet. Add some under Products →
@@ -1690,8 +2005,7 @@ export default function ProductDetailPage() {
                     })}
                   </div>
                 )}
-              </div>
-            </div>
+              </FieldGroup>
           </div>
         </AdminItemContainer>
 
