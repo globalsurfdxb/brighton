@@ -81,7 +81,7 @@ const AdminNavbar = () => {
           hasChild: true,
           activePrefix: `${BASE}/products`,
           children: [
-            { name: "Main Page", href: `${BASE}/products/main` },
+            { name: "Master", href: `${BASE}/products/main` },
             ...categories.map((cat) => ({
               name: cat.title,
               href: `${BASE}/products/${cat.slug}`,
