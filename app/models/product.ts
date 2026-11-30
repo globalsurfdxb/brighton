@@ -36,6 +36,7 @@ const configCategorySchema = new mongoose.Schema({
   // Common categories are auto-included (with all their current options) in
   // every product's configuration, toggled per-product like common specs/icons.
   isCommon: { type: Boolean, default: false },
+  inCode: { type: Boolean, default: true },
 });
 
 const configOptionSchema = new mongoose.Schema({
@@ -44,6 +45,7 @@ const configOptionSchema = new mongoose.Schema({
   label: { type: String },
   code: { type: String },
   swatchColor: { type: String },
+  efficacyOffset: { type: Number },
 
   tooltip: {
     label: { type: String },
@@ -128,6 +130,31 @@ const productSchema = new mongoose.Schema({
   showHoverInGallery: { type: Boolean, default: true },
   productCode: { type: String },
   featured: { type: Boolean, default: false },
+  catalogPage: { type: Number },
+  efficacy: { type: Number },
+
+  variants: {
+    type: [
+      {
+        code: { type: String },
+        label: { type: String },
+        wattage: { type: Number },
+        dimensions: { type: String },
+        lumens: { type: Number },
+      },
+    ],
+    default: [],
+  },
+  accessories: {
+    type: [
+      {
+        group: { type: String },
+        code: { type: String },
+        description: { type: String },
+      },
+    ],
+    default: [],
+  },
 
   // First section
   description: { type: String },
@@ -189,6 +216,7 @@ const productSchema = new mongoose.Schema({
             type: mongoose.Schema.Types.ObjectId,
             ref: "configoption",
           },
+          inCode: { type: Boolean, default: true },
         },
       ],
       default: [],

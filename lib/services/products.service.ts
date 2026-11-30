@@ -16,6 +16,7 @@ import {
   GetProductResult,
 } from "@/app/types/product";
 import { slugify } from "@/lib/utils/slugify";
+import { variantLumens } from "@/lib/utils/variantLumens";
 
 function serialize<T>(doc: unknown): T {
   return JSON.parse(JSON.stringify(doc));
@@ -93,14 +94,18 @@ async function mergeCommonConfigurations(
     }),
   );
 
-  const commonEntries: ProductConfiguration[] = enabled.map((category) => ({
-    category,
-    options: options.filter(
+  const commonEntries: ProductConfiguration[] = enabled.map((category) => {
+    const categoryOptions = options.filter(
       (o) =>
         (typeof o.category === "string" ? o.category : o.category._id) ===
         category._id,
-    ),
-  }));
+    );
+    return {
+      category,
+      options: categoryOptions,
+      inCode: category.inCode ?? true,
+    };
+  });
 
   return [...product.secondSection.configurations, ...commonEntries];
 }
@@ -123,6 +128,26 @@ export async function getProductBySlug(
   const product = serialize<Product>(productDoc);
   product.secondSection.configurations =
     await mergeCommonConfigurations(product);
+
+  if (product.variants?.length) {
+    product.thirdSection.items = [
+      {
+        title: "Variants",
+        items: product.variants.map((v) => {
+          const lm = variantLumens(v, product.efficacy);
+          return {
+            key: v.label || v.code,
+            value: [v.dimensions, lm ? `${lm.toLocaleString("en-US")} lm` : ""]
+              .filter(Boolean)
+              .join(" · "),
+          };
+        }),
+      },
+      ...(product.thirdSection.items ?? []).filter(
+        (g) => g.title !== "Variants",
+      ),
+    ];
+  }
 
   const relatedProducts = await getProducts(
     product.category?._id ? { category: product.category._id } : {},
