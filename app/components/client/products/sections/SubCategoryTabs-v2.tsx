@@ -26,10 +26,20 @@ export default function SubCategoryTabs({
 
   useEffect(() => {
     if (!swiperReady || !swiperRef.current) return;
-    const index = subcategories.findIndex((s) => s._id === active);
-    if (index !== -1) {
-      swiperRef.current.slideTo(index);
-    }
+    const swiper = swiperRef.current;
+    const slide = swiper.slides[subcategories.findIndex((s) => s._id === active)];
+    if (!slide) return;
+
+    const rect = slide.getBoundingClientRect();
+    const viewportWidth = document.documentElement.clientWidth;
+    if (rect.left >= 0 && rect.right <= viewportWidth) return;
+
+    const gutter = Math.max(0, swiper.el.getBoundingClientRect().left);
+    const shift =
+      rect.left < gutter
+        ? gutter - rect.left
+        : viewportWidth - gutter - rect.right;
+    swiper.translateTo(swiper.translate + shift, swiper.params.speed, true, true);
   }, [active, swiperReady, subcategories]);
 
   return (

@@ -81,7 +81,7 @@ export default function OptionButton({
 
       {option.swatchColor && (
         <span
-          className="h-5 w-5 3xl:w-[26px] 3xl:h-[26px] rounded-full flex-shrink-0"
+          className="h-5 w-5 3xl:w-[26px] 3xl:h-[26px] rounded-full flex-shrink-0 ring-1 ring-inset ring-black/20"
           style={{ background: option.swatchColor }}
         />
       )}
