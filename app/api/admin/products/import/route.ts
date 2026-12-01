@@ -34,12 +34,11 @@ const COLUMN_FIELDS: Record<keyof ProductCells, string[]> = {
   subCategory: [], // set / unset separately, see below
   status: ["isHidden"],
   featured: ["featured"],
-  catalogPage: ["catalogPage"],
-  efficacy: ["efficacy"],
   description: ["description"],
   keySpecs: ["specs.common", "specs.custom"],
   configurations: ["secondSection.configurations"],
   luminaires: ["variants"],
+  efficacy: ["lumens"],
   accessories: ["accessories"],
   technicalSpecs: ["thirdSection.items"],
   thumbImage: ["thumbImage"],
@@ -48,6 +47,8 @@ const COLUMN_FIELDS: Record<keyof ProductCells, string[]> = {
   photometrics: ["photometrics"],
   resources: ["fourthSection"],
   installationGuide: ["datasheet.installationGuide"],
+  datasheetImage: ["datasheet.image"],
+  datasheetHidden: ["datasheet.hiddenFields"],
   commonConfigurations: ["secondSection.commonConfigurations"],
   commonIcons: ["datasheet.icons.common"],
   specificIcons: ["datasheet.icons.specific"],
@@ -162,6 +163,30 @@ export async function POST(req: NextRequest) {
       out.push({ category: category._id, options: ids, defaultOption, inCode: line.inCode });
     }
     return out;
+  };
+
+  const resolveEfficacy = (lines: ReturnType<typeof cellsToProduct>["product"]["efficacy"]) => {
+    if (!lines.length) return { keys: [], entries: [] };
+    const keys = lines[0].options.map(({ category }) => {
+      const found = configCategories.find((c) => norm(c.title) === norm(category));
+      if (!found) throw new Error(`Efficacy: unknown parameter "${category}"`);
+      return found;
+    });
+    const entries = lines.map((line) => ({
+      options: line.options.map(({ option }, i) => {
+        const siblings = configOptions.filter(
+          (o) => String(o.category) === String(keys[i]._id),
+        );
+        const found =
+          siblings.find((o) => norm(o.label) === norm(option)) ??
+          siblings.find((o) => norm(o.code) === norm(option));
+        if (!found)
+          throw new Error(`Efficacy: unknown ${keys[i].title} option "${option}"`);
+        return found._id;
+      }),
+      efficacy: line.efficacy,
+    }));
+    return { keys: keys.map((k) => k._id), entries };
   };
 
   const categoryById = new Map(categories.map((c) => [String(c._id), c]));
@@ -337,6 +362,17 @@ export async function POST(req: NextRequest) {
       const configurations = writes("configurations")
         ? await resolveConfigurations(p.configurations)
         : [];
+      const lumens = writes("efficacy") ? resolveEfficacy(p.efficacy) : undefined;
+      const hideTitleByGroup = new Map<string, boolean>(
+        (current?.thirdSection?.items ?? []).map((g: any) => [
+          norm(g.title ?? ""),
+          !!g.hideTitle,
+        ]),
+      );
+      const technicalSpecGroups = p.technicalSpecs.map((g) => ({
+        ...g,
+        hideTitle: hideTitleByGroup.get(norm(g.title)) ?? false,
+      }));
       const specificIcons = p.specificIcons
         .map((ref) => findIcon(icons, ref)?._id)
         .filter(Boolean);
@@ -347,8 +383,6 @@ export async function POST(req: NextRequest) {
         category: category?._id,
         isHidden: p.isHidden,
         featured: p.featured,
-        catalogPage: p.catalogPage,
-        efficacy: p.efficacy,
         description: p.description,
         "secondSection.configurations": configurations,
         variants: p.luminaires,
@@ -359,7 +393,10 @@ export async function POST(req: NextRequest) {
           enabled: enabledSpecIds.has(String(s._id)),
         })),
         "specs.custom": customSpecs,
-        "thirdSection.items": p.technicalSpecs,
+        "thirdSection.items": technicalSpecGroups,
+        lumens,
+        "datasheet.image": p.datasheetImage,
+        "datasheet.hiddenFields": p.datasheetHidden,
         thumbImage: p.thumbImage,
         hoverImage: p.hoverImage,
         // with no image there's nothing to hide; keep the default
@@ -376,12 +413,18 @@ export async function POST(req: NextRequest) {
           size: installationGuideSize,
         },
         // common entries: null = all enabled, otherwise only the listed ones
-        "secondSection.commonConfigurations": commonConfigs.map((c) => ({
-          category: c._id,
-          enabled:
-            p.commonConfigurations === null ||
-            p.commonConfigurations.some((t) => norm(t) === norm(c.title)),
-        })),
+        "secondSection.commonConfigurations": commonConfigs.map((c) => {
+          const inCode = (current?.secondSection?.commonConfigurations ?? []).find(
+            (e: any) => String(e.category) === String(c._id),
+          )?.inCode;
+          return {
+            category: c._id,
+            enabled:
+              p.commonConfigurations === null ||
+              p.commonConfigurations.some((t) => norm(t) === norm(c.title)),
+            ...(typeof inCode === "boolean" ? { inCode } : {}),
+          };
+        }),
         "datasheet.icons.common": commonIcons.map((i) => ({
           icon: i._id,
           enabled: p.commonIcons === null || p.commonIcons.includes(i.image),
@@ -419,13 +462,12 @@ export async function POST(req: NextRequest) {
           subCategory: subCategory?._id,
           isHidden: p.isHidden,
           featured: p.featured,
-          catalogPage: p.catalogPage,
-          efficacy: p.efficacy,
           variants: p.luminaires,
+          lumens: lumens ?? { keys: [], entries: [] },
           accessories: p.accessories,
           description: p.description,
           specs: { common: fields["specs.common"], custom: fields["specs.custom"] },
-          thirdSection: { title: "", items: fields["thirdSection.items"] },
+          thirdSection: { title: "", items: technicalSpecGroups },
           thumbImage: p.thumbImage,
           hoverImage: p.hoverImage,
           showThumbInGallery: fields.showThumbInGallery,
@@ -440,7 +482,8 @@ export async function POST(req: NextRequest) {
             commonConfigurations: fields["secondSection.commonConfigurations"],
           },
           datasheet: {
-            image: "",
+            image: p.datasheetImage,
+            hiddenFields: p.datasheetHidden,
             installationGuide: fields["datasheet.installationGuide"],
             icons: {
               common: fields["datasheet.icons.common"],
