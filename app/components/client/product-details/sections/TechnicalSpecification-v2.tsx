@@ -9,9 +9,11 @@ function SpecGroup({ group }: { group: ProductSpecTableGroup }) {
 
   return (
     <div className="rounded-[10px]">
-      {/* <div className="mb-[14px] rounded-full bg-white px-30 py-3 sm:py-5 flex items-center">
-        <AnimatedTitle text={group.title} className="text-subtitle text-trim" />
-      </div> */}
+      {!group.hideTitle && group.title?.trim() && (
+        <div className="mb-[14px] rounded-full bg-white px-30 py-3 sm:py-5 flex items-center">
+          <AnimatedTitle text={group.title} className="text-subtitle text-trim" />
+        </div>
+      )}
 
       <div className="flex flex-col px-30">
         {visibleItems.map((row, i) => (
@@ -40,7 +42,10 @@ export default function TechnicalSpecification({
 }: {
   product: Product;
 }) {
-  const { title, items } = product.thirdSection;
+  const { title } = product.thirdSection;
+  const items = product.thirdSection.items.filter((g) =>
+    g.items.some((row) => row.value?.trim()),
+  );
   if (!items.length) return null;
 
   return (
@@ -48,9 +53,23 @@ export default function TechnicalSpecification({
       <div className="container">
         <AnimatedTitle text={title} className="mb-5 md:mb-40 section-title" />
 
-        <div className="grid grid-cols-1 gap-x-30 gap-y-30 3xl:gap-y-[34px] md:grid-cols-2">
+        <div className="flex flex-col gap-y-30 md:hidden">
           {items.map((group) => (
             <SpecGroup key={group.title} group={group} />
+          ))}
+        </div>
+        <div className="hidden items-start gap-x-30 md:flex">
+          {[0, 1].map((col) => (
+            <div
+              key={col}
+              className="flex min-w-0 flex-1 flex-col gap-y-30 3xl:gap-y-[34px]"
+            >
+              {items
+                .filter((_, i) => i % 2 === col)
+                .map((group) => (
+                  <SpecGroup key={group.title} group={group} />
+                ))}
+            </div>
           ))}
         </div>
       </div>
