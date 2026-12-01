@@ -134,12 +134,11 @@ const CHANGE_LABELS: Partial<Record<keyof ProductCells, string>> = {
   subCategory: "Category",
   status: "Status",
   featured: "Featured",
-  catalogPage: "Catalogue page",
-  efficacy: "Ref lm/W",
   description: "Description",
   keySpecs: "Key specs",
   configurations: "Configurations",
   luminaires: "Luminaires",
+  efficacy: "Efficacy",
   accessories: "Accessories",
   specificIcons: "Specific icons",
   technicalSpecs: "Technical specs",
@@ -149,6 +148,8 @@ const CHANGE_LABELS: Partial<Record<keyof ProductCells, string>> = {
   photometrics: "Photometrics",
   resources: "Resources",
   installationGuide: "Installation guide",
+  datasheetImage: "Datasheet image",
+  datasheetHidden: "Datasheet hidden fields",
   commonConfigurations: "Common configurations",
   commonIcons: "Common icons",
 };
@@ -1431,18 +1432,6 @@ function PreviewRow({
           <div className="lg:col-span-2">
             <DetailGroup title="Family structure">
               <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-                <Field label="Catalogue Page">
-                  <Input
-                    value={row.cells.catalogPage}
-                    onChange={(e) => onChange("catalogPage", e.target.value)}
-                  />
-                </Field>
-                <Field label="Ref lm/W" hint="CRI 80 · 3000K">
-                  <Input
-                    value={row.cells.efficacy}
-                    onChange={(e) => onChange("efficacy", e.target.value)}
-                  />
-                </Field>
                 <Field label="Specific Icons" hint="Icon name or link — one per line" className="col-span-2">
                   <Textarea
                     rows={2}
@@ -1463,7 +1452,7 @@ function PreviewRow({
                 />
               </Field>
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-                <Field label="Luminaires" hint="CODE | Variant | W | Dimensions | Lumens (empty = W × lm/W)">
+                <Field label="Luminaires" hint="CODE | Variant | W | Dimensions">
                   <Textarea
                     rows={5}
                     className="font-mono text-xs"
@@ -1480,6 +1469,17 @@ function PreviewRow({
                   />
                 </Field>
               </div>
+              <Field
+                label="Efficacy"
+                hint="One combination per line — CCT=3000K; CRI=80: 90 (lm/W). Lumens on the datasheet = wattage × efficacy."
+              >
+                <Textarea
+                  rows={4}
+                  className="font-mono text-xs"
+                  value={row.cells.efficacy}
+                  onChange={(e) => onChange("efficacy", e.target.value)}
+                />
+              </Field>
             </DetailGroup>
           </div>
 
@@ -1559,6 +1559,22 @@ function PreviewRow({
               <Input
                 value={row.cells.installationGuide}
                 onChange={(e) => onChange("installationGuide", e.target.value)}
+              />
+            </Field>
+            <Field label="Datasheet Image" hint="Link or file name">
+              <Input
+                value={row.cells.datasheetImage}
+                onChange={(e) => onChange("datasheetImage", e.target.value)}
+              />
+            </Field>
+            <Field
+              label="Datasheet Hidden"
+              hint="Fields left off this family's datasheet — one per line (e.g. Disclaimer, Footer note, Code)"
+            >
+              <Textarea
+                rows={2}
+                value={row.cells.datasheetHidden}
+                onChange={(e) => onChange("datasheetHidden", e.target.value)}
               />
             </Field>
           </DetailGroup>

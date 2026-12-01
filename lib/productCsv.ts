@@ -11,10 +11,13 @@
  *   Configurations            Parameter: CODE=Label*; CODE=Label   (* = default,
  *                             "Parameter (not in code): …" = description only)
  *   Common Configurations     configuration name   (blank = all on, "None" = all off)
- *   Luminaires                CODE | Variant | W | Dimensions | Lumens
+ *   Luminaires                CODE | Variant | W | Dimensions
+ *   Efficacy                  Parameter=Option; Parameter=Option: lm/W
  *   Accessories               Group > CODE: Description
  *   Common Icons              https://…            (blank = all on, "None" = all off)
  *   Specific Icons            icon name or https://…
+ *   Datasheet Image           https://… or file name
+ *   Datasheet Hidden          datasheet field name (e.g. Disclaimer)
  *
  * Files exported before the Family / Area terms (Title, Product Code,
  * Category, Sub Category) still import: the old headers are recognised.
@@ -33,13 +36,12 @@ export const CSV_COLUMNS = [
   "Status",
   "Featured",
   "Product URL",
-  "Catalogue Page",
-  "Ref lm/W",
   "Description",
   "Key Specs",
   "Configurations",
   "Common Configurations",
   "Luminaires",
+  "Efficacy",
   "Accessories",
   "Technical Specifications",
   "Thumb Image",
@@ -48,6 +50,8 @@ export const CSV_COLUMNS = [
   "Photometric Images",
   "Resources",
   "Installation Guide",
+  "Datasheet Image",
+  "Datasheet Hidden",
   "Common Icons",
   "Specific Icons",
 ] as const;
@@ -63,12 +67,11 @@ export type ProductCells = {
   subCategory: string;
   status: string;
   featured: string;
-  catalogPage: string;
-  efficacy: string;
   description: string;
   keySpecs: string;
   configurations: string;
   luminaires: string;
+  efficacy: string;
   accessories: string;
   technicalSpecs: string;
   thumbImage: string;
@@ -77,6 +80,8 @@ export type ProductCells = {
   photometrics: string;
   resources: string;
   installationGuide: string;
+  datasheetImage: string;
+  datasheetHidden: string;
   commonConfigurations: string;
   commonIcons: string;
   specificIcons: string;
@@ -89,12 +94,11 @@ export const CELL_COLUMN: Record<keyof ProductCells, (typeof CSV_COLUMNS)[number
   subCategory: "Category",
   status: "Status",
   featured: "Featured",
-  catalogPage: "Catalogue Page",
-  efficacy: "Ref lm/W",
   description: "Description",
   keySpecs: "Key Specs",
   configurations: "Configurations",
   luminaires: "Luminaires",
+  efficacy: "Efficacy",
   accessories: "Accessories",
   technicalSpecs: "Technical Specifications",
   thumbImage: "Thumb Image",
@@ -103,6 +107,8 @@ export const CELL_COLUMN: Record<keyof ProductCells, (typeof CSV_COLUMNS)[number
   photometrics: "Photometric Images",
   resources: "Resources",
   installationGuide: "Installation Guide",
+  datasheetImage: "Datasheet Image",
+  datasheetHidden: "Datasheet Hidden",
   commonConfigurations: "Common Configurations",
   commonIcons: "Common Icons",
   specificIcons: "Specific Icons",
@@ -124,6 +130,11 @@ export type LuminaireRow = {
 
 export type AccessoryRow = { group: string; code: string; description: string };
 
+export type EfficacyLine = {
+  options: { category: string; option: string }[];
+  efficacy: number;
+};
+
 export type ImportProduct = {
   title: string;
   productCode: string;
@@ -131,12 +142,11 @@ export type ImportProduct = {
   subCategory: string;
   isHidden: boolean;
   featured: boolean;
-  catalogPage: number | null;
-  efficacy: number | null;
   description: string;
   keySpecs: string[];
   configurations: ConfigLine[];
   luminaires: LuminaireRow[];
+  efficacy: EfficacyLine[];
   accessories: AccessoryRow[];
   specificIcons: string[];
   technicalSpecs: { title: string; items: { key: string; value: string }[] }[];
@@ -146,6 +156,8 @@ export type ImportProduct = {
   photometrics: { name: string; image: string }[];
   resources: { title: string; items: { title: string; link: string }[] }[];
   installationGuide: string;
+  datasheetImage: string;
+  datasheetHidden: string[];
   /** Enabled common entries (titles / icon links); null = all enabled. */
   commonConfigurations: string[] | null;
   commonIcons: string[] | null;
@@ -195,6 +207,7 @@ export const FILE_COLUMNS: Partial<Record<keyof ProductCells, FileKind>> = {
   photometrics: "image",
   resources: "document",
   installationGuide: "document",
+  datasheetImage: "image",
 };
 
 const FILE_EXT = new RegExp(
@@ -363,7 +376,7 @@ export function parseConfigLine(text: string): ConfigLine | null {
 }
 
 export function formatLuminaire(v: LuminaireRow): string {
-  return [v.code, v.label, v.wattage ?? "", v.dimensions, v.lumens ?? ""]
+  return [v.code, v.label, v.wattage ?? "", v.dimensions]
     .map((x) => String(x).trim())
     .join(" | ")
     .replace(/(\s\|\s*)+$/, "");
@@ -381,6 +394,30 @@ export function parseLuminaire(text: string): LuminaireRow | null {
     dimensions,
     lumens: numberOrNull(lumens),
   };
+}
+
+export function formatEfficacyLine(line: EfficacyLine): string {
+  return `${line.options.map((o) => `${o.category}=${o.option}`).join("; ")}: ${line.efficacy}`;
+}
+
+export function parseEfficacyLine(text: string): EfficacyLine | null {
+  const i = text.lastIndexOf(":");
+  if (i === -1) return null;
+  const efficacy = numberOrNull(text.slice(i + 1));
+  const options = text
+    .slice(0, i)
+    .split(";")
+    .map((pair) => pair.trim())
+    .filter(Boolean)
+    .map((pair) => {
+      const eq = pair.indexOf("=");
+      return eq === -1
+        ? null
+        : { category: pair.slice(0, eq).trim(), option: pair.slice(eq + 1).trim() };
+    });
+  if (!efficacy || efficacy <= 0 || !options.length || options.some((o) => !o?.category || !o.option))
+    return null;
+  return { options: options as EfficacyLine["options"], efficacy };
 }
 
 export function formatAccessory(a: AccessoryRow): string {
@@ -516,8 +553,6 @@ export function productToCells(
     subCategory: p.subCategory?.title ?? "",
     status: p.isHidden ? "Hidden" : "Visible",
     featured: p.featured ? "Yes" : "No",
-    catalogPage: p.catalogPage != null ? String(p.catalogPage) : "",
-    efficacy: p.efficacy != null ? String(p.efficacy) : "",
     description: p.description ?? "",
     keySpecs: keySpecs.join("\n"),
     configurations: configurations.join("\n"),
@@ -528,10 +563,30 @@ export function productToCells(
           label: v.label ?? "",
           wattage: v.wattage ?? null,
           dimensions: v.dimensions ?? "",
-          lumens: v.lumens ?? null,
+          lumens: null,
         }),
       )
       .join("\n"),
+    efficacy: (() => {
+      const keys = (p.lumens?.keys ?? []).map((k: any) => configCategory(k));
+      if (!keys.length || keys.some((k: any) => !k?.title)) return "";
+      return (p.lumens?.entries ?? [])
+        .flatMap((e: any) => {
+          const opts = (e.options ?? []).map((o: any) => configOption(o));
+          if (opts.length !== keys.length || opts.some((o: any) => !o) || !e.efficacy)
+            return [];
+          return [
+            formatEfficacyLine({
+              options: keys.map((k: any, i: number) => ({
+                category: k.title,
+                option: opts[i].label || opts[i].code,
+              })),
+              efficacy: e.efficacy,
+            }),
+          ];
+        })
+        .join("\n");
+    })(),
     accessories: (p.accessories ?? [])
       .map((a: any) => formatAccessory({ group: a.group ?? "", code: a.code ?? "", description: a.description ?? "" }))
       .join("\n"),
@@ -542,6 +597,8 @@ export function productToCells(
     photometrics: photometrics.join("\n"),
     resources: resources.join("\n"),
     installationGuide: p.datasheet?.installationGuide?.link ?? "",
+    datasheetImage: p.datasheet?.image ?? "",
+    datasheetHidden: (p.datasheet?.hiddenFields ?? []).join("\n"),
     commonConfigurations: commonCell(
       p.secondSection?.commonConfigurations,
       "category",
@@ -692,17 +749,24 @@ export function cellsToProduct(cells: ProductCells): {
     warnings.push(`Luminaire: "${line}" is empty, skipped`);
     return [];
   });
+  const efficacy = lines(cells.efficacy).flatMap((line) => {
+    const parsed = parseEfficacyLine(line);
+    if (parsed) return [parsed];
+    warnings.push(`Efficacy: "${line}" is not "Parameter=Option; …: lm/W", skipped`);
+    return [];
+  });
+  const efficacyKeys = efficacy[0]?.options.map((o) => norm(o.category)).join("|");
+  const efficacyRows = efficacy.filter((e) => {
+    if (e.options.map((o) => norm(o.category)).join("|") === efficacyKeys) return true;
+    warnings.push(`Efficacy: "${formatEfficacyLine(e)}" uses different parameters from the first line, skipped`);
+    return false;
+  });
   const accessories = lines(cells.accessories).flatMap((line) => {
     const parsed = parseAccessory(line);
     if (parsed) return [parsed];
     warnings.push(`Accessory: "${line}" has no code, skipped`);
     return [];
   });
-  const number = (value: string, label: string) => {
-    const n = numberOrNull(value);
-    if (value.trim() && n === null) warnings.push(`${label}: "${value}" is not a number, left empty`);
-    return n;
-  };
 
   return {
     product: {
@@ -712,12 +776,11 @@ export function cellsToProduct(cells: ProductCells): {
       subCategory: cells.subCategory.trim(),
       isHidden: norm(cells.status) === "hidden",
       featured: ["yes", "true", "1"].includes(norm(cells.featured)),
-      catalogPage: number(cells.catalogPage, "Catalogue page"),
-      efficacy: number(cells.efficacy, "Ref lm/W"),
       description: cells.description.trim(),
       keySpecs: lines(cells.keySpecs),
       configurations,
       luminaires,
+      efficacy: efficacyRows,
       accessories,
       specificIcons: lines(cells.specificIcons),
       technicalSpecs,
@@ -730,6 +793,8 @@ export function cellsToProduct(cells: ProductCells): {
         cells.installationGuide.trim(),
         "Installation guide",
       ),
+      datasheetImage: linkOrEmpty(cells.datasheetImage.trim(), "Datasheet image"),
+      datasheetHidden: lines(cells.datasheetHidden),
       commonConfigurations: parseCommon(cells.commonConfigurations),
       commonIcons: parseCommon(cells.commonIcons),
     },
@@ -757,7 +822,6 @@ function comparable(
     return (parseCommon(value) ?? common.configTitles).map(norm).sort().join("\n");
   if (key === "commonIcons")
     return (parseCommon(value) ?? common.iconImages).sort().join("\n");
-  if (key === "catalogPage" || key === "efficacy") return String(numberOrNull(value) ?? "");
   if (key === "configurations")
     return lines(value)
       .map((l) => {
@@ -772,6 +836,17 @@ function comparable(
   if (key === "accessories")
     return lines(value).map((l) => { const a = parseAccessory(l); return a ? formatAccessory(a) : tidy(l); }).join("\n");
   if (key === "specificIcons") return lines(value).map((l) => norm(iconName(l))).sort().join("\n");
+  if (key === "datasheetHidden") return lines(value).map(tidy).sort().join("\n");
+  if (key === "efficacy")
+    return lines(value)
+      .map((l) => {
+        const e = parseEfficacyLine(l);
+        return e
+          ? formatEfficacyLine({ ...e, options: e.options.map((o) => ({ category: norm(o.category), option: norm(o.option) })) })
+          : tidy(l);
+      })
+      .sort()
+      .join("\n");
   return lines(value).map(tidy).join("\n");
 }
 

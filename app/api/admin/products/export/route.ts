@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import connectDB from "@/lib/mongodb";
-import { ConfigCategory, Icon, Product } from "@/app/models/product";
+import { ConfigCategory, ConfigOption, Icon, Product } from "@/app/models/product";
 import { verifyAdmin } from "@/lib/verifyAdmin";
 import { slugify } from "@/lib/utils/slugify";
 import {
@@ -38,10 +38,20 @@ export async function POST(req: NextRequest) {
   }
 
   await connectDB();
-  const [commonConfigs, commonIcons] = await Promise.all([
-    ConfigCategory.find({ isCommon: true }).sort({ order: 1, _id: 1 }).lean<any[]>(),
+  const [allConfigs, allOptions, commonIcons] = await Promise.all([
+    ConfigCategory.find().sort({ order: 1, _id: 1 }).lean<any[]>(),
+    ConfigOption.find().lean<any[]>(),
     Icon.find({ isCommon: true }).sort({ _id: -1 }).lean<any[]>(),
   ]);
+  const commonConfigs = allConfigs.filter((c) => c.isCommon);
+  const configById = new Map(allConfigs.map((c) => [String(c._id), c]));
+  const optionById = new Map(allOptions.map((o) => [String(o._id), o]));
+  const resolve = (map: Map<string, any>) => (ref: any) =>
+    ref && typeof ref === "object" && "title" in ref
+      ? ref
+      : ref && typeof ref === "object" && "code" in ref
+        ? ref
+        : map.get(String(ref?._id ?? ref));
   const products = await Product.find({ _id: { $in: ids } })
     .populate("category")
     .populate("subCategory")
@@ -58,7 +68,12 @@ export async function POST(req: NextRequest) {
     .map((id: string) => byId.get(id))
     .filter(Boolean)
     .map((p: any) =>
-      productRow(p, req.nextUrl.origin, { commonConfigs, commonIcons }),
+      productRow(p, req.nextUrl.origin, {
+        commonConfigs,
+        commonIcons,
+        configCategory: resolve(configById),
+        configOption: resolve(optionById),
+      }),
     );
 
   return new NextResponse(toCsv([[...CSV_COLUMNS], ...rows]), {

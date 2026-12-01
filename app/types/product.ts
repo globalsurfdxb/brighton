@@ -1,3 +1,4 @@
+import type { DatasheetText } from "@/app/components/client/product-details/datasheet/datasheetContent";
 export interface HomeSection {
   description: string;
   video: string;
@@ -130,6 +131,7 @@ export interface ProductSpecTableItem {
 
 export interface ProductSpecTableGroup {
   title: string;
+  hideTitle?: boolean;
   items: ProductSpecTableItem[];
 }
 
@@ -170,6 +172,8 @@ export interface Product {
   efficacy?: number;
   variants?: ProductVariant[];
   accessories?: ProductAccessory[];
+  lumens?: { keys: string[]; entries: { options: string[]; efficacy: number }[] };
+  datasheetText?: Partial<DatasheetText>;
 
   description: string;
   specs: {
@@ -187,6 +191,7 @@ export interface Product {
 
   thirdSection: {
     title: string;
+    hideVariantsTitle?: boolean;
     items: ProductSpecTableGroup[];
   };
 
@@ -194,6 +199,7 @@ export interface Product {
 
   datasheet: {
     image: string;
+    hiddenFields?: string[];
     // image URL of the photometrics entry shown on the datasheet ("" = none)
     photometric?: string;
     installationGuide: {

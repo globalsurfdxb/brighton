@@ -8,17 +8,13 @@
 
 import {
   BRAND,
-  DIMENSIONS_BY_SIZE,
-  DISCLAIMER,
-  FIXED_SPECS,
-  FORM_FIELDS,
-  INSTALLATION_NOTE,
-  LUMEN_BY_WATTAGE,
-  OPERATING_NOTE,
+  resolveDatasheetText,
+  type DatasheetText,
 } from "./datasheetContent";
 import type { DatasheetData, SpecRow } from "./types";
+import { slugify } from "@/lib/utils/slugify";
+import { wattsOf } from "@/lib/utils/lumens";
 
-/** Minimal view of a configurator option — matches `data.ts` and stays lax on extras. */
 interface OptionLike {
   id: string;
   code: string;
@@ -46,18 +42,31 @@ export interface BuildDatasheetInput {
   installationGuideLink?: string;
   qrCodeImage?: string;
   icons?: string[];
+  lumen?: string;
+  hidden?: string[];
+  iconGroups?: string[];
+  markers?: boolean;
+  text?: Partial<DatasheetText> | null;
+  variants?: { wattage?: number | null; dimensions?: string }[];
+  technicalSpecs?: { key: string; value: string }[];
 }
 
-const DEFAULT_DIMENSIONS = { diameter: 85, height: 76, cutout: 75 };
+const norm = (s: string) => s.trim().toLowerCase();
 
-function pick(selected: SelectedOption[], attributeId: string) {
-  return selected.find((s) => s.attribute.id === attributeId)?.option;
-}
-
-/** e.g. "38°" | "38" -> 38; falls back to `fallback` when unparseable. */
-function toAngle(label: string | undefined, fallback: number): number {
-  const n = Number.parseInt((label ?? "").replace(/[^\d]/g, ""), 10);
-  return Number.isFinite(n) && n > 0 ? n : fallback;
+export function parseDimensions(
+  text: string | undefined,
+): DatasheetData["dimensions"] {
+  if (!text) return null;
+  const num = (re: RegExp) => {
+    const m = re.exec(text);
+    return m ? Number(m[1].replace(",", ".")) : null;
+  };
+  const diameter = num(/\b(?:D|Ø|Dia)\s*(\d+(?:[.,]\d+)?)/i);
+  const height = num(/\bH\s*(\d+(?:[.,]\d+)?)/i);
+  const cutout = num(/(?:cut-?out|\bC)\s*(?:C\s*)?(\d+(?:[.,]\d+)?)/i);
+  return diameter && height
+    ? { diameter, height, cutout: cutout ?? null }
+    : null;
 }
 
 export function buildDatasheetData(input: BuildDatasheetInput): DatasheetData {
@@ -71,75 +80,83 @@ export function buildDatasheetData(input: BuildDatasheetInput): DatasheetData {
     installationGuideLink,
     qrCodeImage,
     icons,
+    lumen,
+    hidden = [],
+    iconGroups = [],
+    markers = false,
+    variants = [],
+    technicalSpecs = [],
   } = input;
+  const text = resolveDatasheetText(input.text);
+  const isHidden = (key: string) => hidden.includes(key);
 
-  const reflector = pick(selectedOptions, "finish");
-  const size = pick(selectedOptions, "size");
-  const wattage = pick(selectedOptions, "wattage");
-  const cct = pick(selectedOptions, "cct");
-  const cri = pick(selectedOptions, "cri");
-  const ip = pick(selectedOptions, "ip");
-  const beam = pick(selectedOptions, "beam");
-  const control = pick(selectedOptions, "control");
+  const wattageOption = selectedOptions.find(
+    (s) => slugify(s.attribute.label) === "wattage",
+  )?.option;
+  const watts = wattsOf(wattageOption);
+  const variant = watts
+    ? variants.find((v) => v.wattage === watts)
+    : variants.length === 1
+      ? variants[0]
+      : undefined;
 
-  const dimensions = DIMENSIONS_BY_SIZE[size?.id ?? ""] ?? DEFAULT_DIMENSIONS;
-  const lumen = LUMEN_BY_WATTAGE[wattage?.id ?? ""] ?? 1000;
-  const wattageLabel = wattage?.label ?? "10W";
-  const criValue = cri?.label === "90" ? "> 90" : (cri?.label ?? "80");
-  const beamAngle = toAngle(beam?.label, 38);
+  const specs: SpecRow[] = [];
+  for (const s of selectedOptions) {
+    specs.push({
+      label: s.attribute.label,
+      value: s.option.label || s.option.code,
+    });
+    if (slugify(s.attribute.label) === "wattage") {
+      if (lumen) specs.push({ label: "Lumen", value: lumen });
+      if (variant?.dimensions)
+        specs.push({ label: "Dimensions", value: variant.dimensions });
+    }
+  }
+  if (!wattageOption) {
+    if (lumen) specs.push({ label: "Lumen", value: lumen });
+    if (variant?.dimensions)
+      specs.push({ label: "Dimensions", value: variant.dimensions });
+  }
+  const used = new Set(specs.map((r) => norm(r.label)));
+  for (const t of technicalSpecs) {
+    const label = t.key?.trim();
+    const value = t.value?.trim();
+    if (!label || !value || used.has(norm(label))) continue;
+    used.add(norm(label));
+    specs.push({ label, value });
+  }
 
-  const specs: SpecRow[] = [
-    { label: "Finish", value: FIXED_SPECS.finish },
-    { label: "Reflector", value: reflector?.label ?? "White" },
-    {
-      label: "Dimension",
-      value: `Dia ${dimensions.diameter}mm  |  H ${dimensions.height}mm`,
-    },
-    { label: "Cutout", value: `Dia ${dimensions.cutout}mm` },
-    { label: "Wattage", value: wattageLabel },
-    { label: "Lumen", value: `${lumen} lm` },
-    { label: "CCT", value: cct?.label ?? "3000K" },
-    { label: "CRI", value: criValue },
-    { label: "Protection Rating", value: ip?.label ?? "IP44" },
-    { label: "Macadam", value: FIXED_SPECS.macadam },
-    { label: "Material", value: FIXED_SPECS.material },
-    { label: "Lifetime", value: FIXED_SPECS.lifetime },
-    { label: "Voltage", value: FIXED_SPECS.voltage },
-    { label: "Class", value: FIXED_SPECS.electricalClass },
-    { label: "IK Protection", value: FIXED_SPECS.ikProtection },
-    { label: "Diffuser", value: FIXED_SPECS.diffuser },
-    { label: "Ambient Temp [C°]", value: FIXED_SPECS.ambientTemp },
-    { label: "Power Factor", value: FIXED_SPECS.powerFactor },
-    { label: "THD", value: FIXED_SPECS.thd },
-    { label: "Weight", value: FIXED_SPECS.weight },
-    { label: "DC (mA)", value: FIXED_SPECS.current },
-    { label: "Control", value: control?.label ?? "DALI" },
-    { label: "Beam Angle", value: `${beamAngle}°` },
-  ];
+  const dimensions = parseDimensions(variant?.dimensions);
 
   return {
     meta: {
       generatedAt: new Date().toISOString(),
       fileName: `${productCode}-datasheet`,
     },
-    brand: { name: BRAND.name, documentTitle: BRAND.documentTitle },
+    brand: { name: BRAND.name, documentTitle: text.documentTitle },
     product: {
       name: product.name,
-      code: productCode,
+      code: isHidden("Code") ? "" : productCode,
       summary: summary || `${product.name} configured datasheet`,
-      description: product.description,
+      description: isHidden("Description") ? "" : product.description,
       category: product.category,
     },
-    formFields: FORM_FIELDS,
+    formFields: text.formFields.map((label) => ({ label })),
     dimensions,
-    specs,
-    datasheetImage: datasheetImage ?? "",
-    photometricImage: photometricImage ?? "",
+    specs: specs.filter((row) => !isHidden(row.label)),
+    datasheetImage: isHidden("Datasheet image") ? "" : (datasheetImage ?? ""),
+    showVisual:
+      !isHidden("Datasheet image") && !!(datasheetImage || dimensions),
+    photometricImage: isHidden("Photometric") ? "" : (photometricImage ?? ""),
     icons: icons ?? [],
-    installationGuideLink: installationGuideLink ?? "",
-    qrCodeImage: qrCodeImage ?? "",
-    disclaimer: DISCLAIMER,
-    operatingNote: OPERATING_NOTE,
-    installationNote: INSTALLATION_NOTE,
+    iconGroups,
+    markers,
+    installationGuideLink: isHidden("Installation QR")
+      ? ""
+      : (installationGuideLink ?? ""),
+    qrCodeImage: isHidden("Installation QR") ? "" : (qrCodeImage ?? ""),
+    disclaimer: isHidden("Disclaimer") ? "" : text.disclaimer,
+    operatingNote: isHidden("Footer note") ? "" : text.footerNote,
+    installationNote: text.installationNote,
   };
 }

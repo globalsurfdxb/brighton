@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import {
   DndContext,
   closestCenter,
@@ -86,6 +87,7 @@ export default function AdminSortableList<T extends { _id: string }>({
   className?: string;
   children: (item: T, index: number, handle: React.ReactNode) => React.ReactNode;
 }) {
+  const dndId = useId();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, {
@@ -103,6 +105,7 @@ export default function AdminSortableList<T extends { _id: string }>({
 
   return (
     <DndContext
+      id={dndId}
       sensors={sensors}
       collisionDetection={closestCenter}
       onDragEnd={handleDragEnd}

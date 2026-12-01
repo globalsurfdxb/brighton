@@ -31,7 +31,7 @@ import {
 import {
   SortableContext,
   arrayMove,
-  rectSortingStrategy,
+  verticalListSortingStrategy,
   useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -77,7 +77,6 @@ type ProductListItem = {
   isHidden?: boolean;
   subCategory?: { _id: string; title: string };
   variants?: unknown[];
-  catalogPage?: number;
 };
 
 type DeleteTarget = {
@@ -384,18 +383,24 @@ export default function CategoryProductsPage() {
               <span className="text-md font-itc-medium leading-tight">
                 {product.title || "Untitled Family"}
               </span>
-              <span className="mt-0.5 text-[12px] leading-tight text-description-color font-itc-book">
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 {[
                   product.productCode && `BR-${product.productCode}`,
                   product.subCategory?.title,
                   product.variants?.length
                     ? `${product.variants.length} luminaires`
                     : "",
-                  product.catalogPage ? `p. ${product.catalogPage}` : "",
                 ]
                   .filter(Boolean)
-                  .join(" · ")}
-              </span>
+                  .map((pill) => (
+                    <span
+                      key={pill as string}
+                      className="rounded-full border border-secondary/70 bg-cream-background/60 px-2 py-0.5 text-[11px] leading-tight text-description-color font-itc-book"
+                    >
+                      {pill}
+                    </span>
+                  ))}
+              </div>
               {product.isHidden && (
                 <span className="mt-1.5 rounded border border-red-300 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-red-500">
                   Hidden
@@ -484,15 +489,16 @@ export default function CategoryProductsPage() {
               </p>
             ) : (
               <DndContext
+                id="dnd-subcategories"
                 sensors={dndSensors}
                 collisionDetection={closestCenter}
                 onDragEnd={handleSubCategoryDragEnd}
               >
                 <SortableContext
                   items={subCategories.map((s) => s._id)}
-                  strategy={rectSortingStrategy}
+                  strategy={verticalListSortingStrategy}
                 >
-                  <div className="grid grid-cols-2 gap-3 2xl:grid-cols-3">
+                  <div className="flex flex-col gap-3">
                     {subCategories.map((sub, index) => (
                       <SortableSubCategoryCard
                         key={sub._id}

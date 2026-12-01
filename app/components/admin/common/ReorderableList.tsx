@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useId } from "react";
 import { toast } from "sonner";
 import {
   RiArrowDownLine,
@@ -128,6 +128,7 @@ export default function ReorderableList<T extends Item>({
   renderContent,
   renderActions,
 }: ReorderableListProps<T>) {
+  const dndId = useId();
   const [search, setSearch] = useState("");
   const [reordering, setReordering] = useState(false);
   const [draft, setDraft] = useState<T[]>([]);
@@ -336,6 +337,7 @@ export default function ReorderableList<T extends Item>({
           </p>
         )}
         <DndContext
+          id={dndId}
           sensors={dndSensors}
           collisionDetection={closestCenter}
           onDragEnd={handleDragEnd}
