@@ -31,8 +31,10 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
 
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+    closeClassName?: string
+  }
+>(({ className, closeClassName, children, ...props }, ref) => (
   <DialogPortal>
     <DialogOverlay />
     <DialogPrimitive.Content
@@ -44,8 +46,14 @@ const DialogContent = React.forwardRef<
       {...props}
     >
       {children}
-      <DialogPrimitive.Close className="absolute cursor-pointer right-4 top-4 rounded-full p-1 text-description-color opacity-80 transition-colors hover:bg-cream-background hover:text-primary hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-primary/10 disabled:pointer-events-none">
-        <X className="h-5 w-5" />
+      <DialogPrimitive.Close
+        title="Close"
+        className={cn(
+          "absolute right-3 top-3 z-10 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-secondary/70 bg-white text-primary shadow-[0_2px_8px_-2px_rgba(10,10,10,0.15)] transition-[background-color,border-color,color,transform] duration-200 hover:border-primary hover:bg-primary hover:text-white active:scale-95 focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/15 disabled:pointer-events-none",
+          closeClassName
+        )}
+      >
+        <X className="h-[18px] w-[18px]" strokeWidth={2} />
         <span className="sr-only">Close</span>
       </DialogPrimitive.Close>
     </DialogPrimitive.Content>
