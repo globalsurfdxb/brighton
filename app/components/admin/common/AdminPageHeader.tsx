@@ -2,7 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useAdminVisitLink } from "@/app/components/admin/common/AdminVisitLink";
+import {
+  useAdminPageTitle,
+  useAdminVisitLink,
+} from "@/app/components/admin/common/AdminVisitLink";
 import {
   BookOpen,
   Briefcase,
@@ -103,7 +106,9 @@ const AdminPageHeader = () => {
   const pathname = usePathname() ?? "";
   const visitHref = useAdminVisitLink();
   const isDashboard = pathname === BASE || pathname === `${BASE}/`;
+  const pageTitle = useAdminPageTitle();
   const crumbs = getCrumbs(pathname);
+  if (pageTitle && crumbs.length) crumbs[crumbs.length - 1] = pageTitle;
   const sectionKey = pathname.replace(BASE, "").split("/").filter(Boolean)[0];
   const Icon = isDashboard
     ? LayoutDashboard
