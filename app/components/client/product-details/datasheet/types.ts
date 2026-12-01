@@ -44,14 +44,12 @@ export interface DatasheetData {
   /** Blank labelled lines on the left rail. */
   formFields: FormField[];
 
+  /** Parsed from the selected luminaire's dimensions; null when unknown. */
   dimensions: {
-    /** Outer diameter, mm. */
     diameter: number;
-    /** Overall height, mm. */
     height: number;
-    /** Ceiling cut-out diameter, mm. */
-    cutout: number;
-  };
+    cutout: number | null;
+  } | null;
 
   /** The main specification table, already ordered for display. */
   specs: SpecRow[];
@@ -59,11 +57,20 @@ export interface DatasheetData {
   /** The product's uploaded datasheet image, shown alongside the dimension drawing. */
   datasheetImage: string;
 
+  /** False when the image / dimension drawing block is hidden for this family. */
+  showVisual: boolean;
+
   /** Photometric diagram picked in the CMS, shown under the specs ("" = none). */
   photometricImage: string;
 
   /** Feature icon images (enabled common + product-specific). */
   icons: string[];
+
+  /** Group of each entry in `icons` ("Common icons" / "Specific icons"). */
+  iconGroups: string[];
+
+  /** CMS preview only: adds invisible text markers used to map clicks to fields. */
+  markers: boolean;
 
   /**
    * URL of the uploaded installation guide file. The QR block only renders

@@ -11,47 +11,10 @@ import { motion } from "framer-motion";
 import { moveUp } from "../../../animations/motionVariants";
 import { Product, ProductConfiguration } from "@/app/types/product";
 import { slugify } from "@/lib/utils/slugify";
+import { buildProductCode } from "@/lib/utils/productCode";
 
 function configKey(cfg: ProductConfiguration): string {
   return slugify(cfg.category.title);
-}
-
-/**
- * @react-pdf/renderer's <Image> fetches its src directly from the browser.
- * Our uploads live on Azure Blob Storage, which isn't CORS-configured for
- * this origin, so that fetch fails silently and the PDF renders blank.
- * Routing through our same-origin proxy avoids the cross-origin request.
- */
-function proxiedImageUrl(url: string): string {
-  return url ? `/api/proxy-image?url=${encodeURIComponent(url)}` : url;
-}
-
-/**
- * @react-pdf/renderer doesn't render SVG <Image> sources reliably (icons come
- * out cropped/zoomed). Rasterize each icon in the browser onto a square PNG,
- * scaled to fit ("object-contain") and centered. Falls back to the original
- * URL if the image can't be loaded.
- */
-function rasterizeIcon(url: string, size = 128): Promise<string> {
-  return new Promise((resolve) => {
-    const img = new window.Image();
-    img.onload = () => {
-      const w = img.naturalWidth || size;
-      const h = img.naturalHeight || size;
-      const scale = Math.min(size / w, size / h);
-      const dw = w * scale;
-      const dh = h * scale;
-      const canvas = document.createElement("canvas");
-      canvas.width = size;
-      canvas.height = size;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return resolve(url);
-      ctx.drawImage(img, (size - dw) / 2, (size - dh) / 2, dw, dh);
-      resolve(canvas.toDataURL("image/png"));
-    };
-    img.onerror = () => resolve(url);
-    img.src = url;
-  });
 }
 
 function buildInitialSelections(
@@ -99,24 +62,18 @@ export default function ProductConfigurator({ product }: { product: Product }) {
     [selectedOptions],
   );
 
-  const productCode = useMemo(() => {
-    const printed = selectedOptions
-      .filter(
-        (s) =>
-          s.configuration.inCode !== false && (!s.option || s.option.code),
-      )
-      .map((s) => ({
-        isSize: configKey(s.configuration) === "size",
-        code: s.option?.code || "X",
-      }));
-    const base = [
-      "BR",
-      product.productCode,
-      ...printed.filter((s) => !s.isSize).map((s) => s.code),
-    ].join("-");
-    const suffix = printed.find((s) => s.isSize)?.code;
-    return suffix ? `${base}/${suffix}` : base;
-  }, [product.productCode, selectedOptions]);
+  const productCode = useMemo(
+    () =>
+      buildProductCode(
+        product.productCode,
+        selectedOptions.map((s) => ({
+          code: s.option ? (s.option.code ?? "") : undefined,
+          isSize: configKey(s.configuration) === "size",
+          inCode: s.configuration.inCode !== false,
+        })),
+      ),
+    [product.productCode, selectedOptions],
+  );
 
   const summary = useMemo(
     () =>
@@ -209,30 +166,15 @@ export default function ProductConfigurator({ product }: { product: Product }) {
     if (downloadState === "working") return;
     setDownloadState("working");
     try {
-      const [{ buildDatasheetData }, { downloadDatasheet }, QRCode] =
+      const [{ prepareDatasheetData }, { downloadDatasheet }] =
         await Promise.all([
-          import("../../datasheet/buildDatasheetData"),
+          import("../../datasheet/prepareDatasheet"),
           import("../../datasheet/generateDatasheet"),
-          import("qrcode"),
         ]);
-      const icons = [
-        ...product.datasheet.icons.common
-          .filter((c) => c.enabled && c.icon?.image)
-          .map((c) => c.icon.image),
-        ...product.datasheet.icons.specific.map((i) => i.image),
-      ].filter(Boolean);
-
-      // only if the picked image is still one of the product's photometrics
       const photometric = product.photometrics.find(
         (p) => p.image && p.image === product.datasheet.photometric,
       );
-
-      const guideLink = product.datasheet.installationGuide?.link;
-      const qrCodeImage = guideLink
-        ? await QRCode.toDataURL(guideLink, { margin: 1, width: 300 })
-        : undefined;
-
-      const data = buildDatasheetData({
+      const data = await prepareDatasheetData({
         product: {
           name: product.title,
           category: product.category?.title ?? "",
@@ -254,15 +196,22 @@ export default function ProductConfigurator({ product }: { product: Product }) {
           })),
         productCode,
         summary,
-        datasheetImage: proxiedImageUrl(product.datasheet.image),
-        photometricImage: photometric
-          ? await rasterizeIcon(proxiedImageUrl(photometric.image), 600)
-          : undefined,
-        installationGuideLink: guideLink,
-        qrCodeImage,
-        icons: await Promise.all(
-          icons.map((icon) => rasterizeIcon(proxiedImageUrl(icon))),
-        ),
+        datasheetImage: product.datasheet.image,
+        photometricImage: photometric?.image,
+        installationGuideLink: product.datasheet.installationGuide?.link,
+        icons: {
+          common: product.datasheet.icons.common
+            .filter((c) => c.enabled && c.icon?.image)
+            .map((c) => c.icon.image),
+          specific: product.datasheet.icons.specific.map((i) => i.image),
+        },
+        lumens: product.lumens,
+        hidden: product.datasheet.hiddenFields ?? [],
+        text: product.datasheetText,
+        variants: product.variants,
+        technicalSpecs: (product.thirdSection?.items ?? [])
+          .filter((g) => g.title !== "Variants")
+          .flatMap((g) => g.items),
       });
       await downloadDatasheet(data);
       setDownloadState("idle");

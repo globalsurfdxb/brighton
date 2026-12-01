@@ -145,6 +145,19 @@ const productSchema = new mongoose.Schema({
     ],
     default: [],
   },
+  lumens: {
+    keys: [{ type: mongoose.Schema.Types.ObjectId, ref: "configcategory" }],
+    entries: {
+      type: [
+        {
+          _id: false,
+          options: [{ type: mongoose.Schema.Types.ObjectId, ref: "configoption" }],
+          efficacy: { type: Number },
+        },
+      ],
+      default: [],
+    },
+  },
   accessories: {
     type: [
       {
@@ -232,6 +245,7 @@ const productSchema = new mongoose.Schema({
             ref: "configcategory",
           },
           enabled: { type: Boolean, default: true },
+          inCode: { type: Boolean },
         },
       ],
       default: [],
@@ -241,10 +255,12 @@ const productSchema = new mongoose.Schema({
   // Third section
   thirdSection: {
     title: { type: String },
+    hideVariantsTitle: { type: Boolean, default: false },
     items: {
       type: [
         {
           title: { type: String },
+          hideTitle: { type: Boolean, default: false },
           items: {
             type: [
               {
@@ -283,6 +299,7 @@ const productSchema = new mongoose.Schema({
   // Datasheet
   datasheet: {
     image: { type: String },
+    hiddenFields: { type: [String], default: [] },
     // image URL of the photometrics entry shown on the datasheet ("" = none)
     photometric: { type: String, default: "" },
     installationGuide: {

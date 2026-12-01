@@ -1,10 +1,24 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useId } from "react";
 import AdminPageActions from "@/app/components/admin/common/AdminPageActions";
+import { AdminPageTitle } from "@/app/components/admin/common/AdminVisitLink";
+import {
+  DatasheetDataList,
+  DatasheetPreview,
+} from "@/app/components/admin/AdminProducts/DatasheetPreview";
+import {
+  datasheetPreviewData,
+  type DatasheetSource,
+} from "@/app/components/client/product-details/datasheet/prepareDatasheet";
+import { buildProductCode } from "@/lib/utils/productCode";
+import LumenTableEditor, {
+  type LumenFormValue,
+  type LumenParam,
+} from "@/app/components/admin/AdminProducts/LumenTableEditor";
 import AdminButton from "@/app/components/admin/common/AdminButton";
 import AdminLoadable from "@/app/components/admin/common/AdminLoadable";
-import { ArrowLeft, Plus, Wand2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, ListOrdered, Maximize2, Plus, Wand2 } from "lucide-react";
 import AdminSubmitButton from "@/app/components/admin/common/AdminSubmitButton";
 import { useUnsavedChanges } from "@/app/components/admin/common/useUnsavedChanges";
 import { useForm, Controller, useFieldArray } from "react-hook-form";
@@ -15,7 +29,11 @@ import {
   RiAddLine,
   RiSearchLine,
   RiCheckLine,
+  RiLoader4Line,
+  RiSaveLine,
   RiDraggable,
+  RiEyeLine,
+  RiEyeOffLine,
 } from "react-icons/ri";
 import Image from "next/image";
 import {
@@ -34,6 +52,13 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import {
@@ -69,7 +94,6 @@ type VariantRow = {
   label: string;
   wattage: string;
   dimensions: string;
-  lumens: string;
 };
 
 const toNumberOrNull = (v: string | number | null | undefined) =>
@@ -93,9 +117,8 @@ type ProductForm = {
   showHoverInGallery: boolean;
   productCode: string;
   featured: boolean;
-  catalogPage: string;
-  efficacy: string;
   variants: VariantRow[];
+  lumens: LumenFormValue;
   accessories: { group: string; code: string; description: string }[];
   description: string;
   specs: {
@@ -113,12 +136,14 @@ type ProductForm = {
       defaultOption: string;
       inCode: boolean;
     }[];
-    commonConfigurations: { category: string; enabled: boolean }[];
+    commonConfigurations: { category: string; enabled: boolean; inCode?: boolean }[];
   };
   thirdSection: {
     title: string;
+    hideVariantsTitle: boolean;
     items: {
       title: string;
+      hideTitle: boolean;
       items: { key: string; value: string }[];
     }[];
   };
@@ -128,6 +153,7 @@ type ProductForm = {
   }[];
   datasheet: {
     image: string;
+    hiddenFields: string[];
     photometric: string;
     installationGuide: { link: string; size: string };
     icons: {
@@ -150,9 +176,8 @@ const defaultValues: ProductForm = {
   showHoverInGallery: true,
   productCode: "",
   featured: false,
-  catalogPage: "",
-  efficacy: "",
   variants: [],
+  lumens: { keys: [], entries: [] },
   accessories: [],
   description: "",
   specs: { common: [], custom: [] },
@@ -169,9 +194,11 @@ const defaultValues: ProductForm = {
   },
   thirdSection: {
     title: "",
+    hideVariantsTitle: false,
     items: [
       {
         title: "Electrical",
+        hideTitle: false,
         items: [
           { key: "Wattage", value: "" },
           { key: "Voltage", value: "" },
@@ -183,6 +210,7 @@ const defaultValues: ProductForm = {
       },
       {
         title: "Photometric",
+        hideTitle: false,
         items: [
           { key: "Beam Angle", value: "" },
           { key: "CCT", value: "" },
@@ -193,6 +221,7 @@ const defaultValues: ProductForm = {
       },
       {
         title: "Protection",
+        hideTitle: false,
         items: [
           { key: "IP Rating", value: "" },
           { key: "IK Rating", value: "" },
@@ -203,6 +232,7 @@ const defaultValues: ProductForm = {
       },
       {
         title: "General",
+        hideTitle: false,
         items: [
           { key: "Materials", value: "" },
           { key: "Cutout", value: "" },
@@ -213,6 +243,7 @@ const defaultValues: ProductForm = {
   fourthSection: [],
   datasheet: {
     image: "",
+    hiddenFields: [],
     photometric: "",
     installationGuide: { link: "", size: "" },
     icons: { common: [], specific: [] },
@@ -238,14 +269,25 @@ function FieldGroup({
   hint,
   actions,
   children,
+  focusKey,
+  focused,
 }: {
   title: string;
   hint?: React.ReactNode;
   actions?: React.ReactNode;
   children: React.ReactNode;
+  focusKey?: string;
+  focused?: boolean;
 }) {
   return (
-    <section className="overflow-hidden rounded-lg border border-secondary/60 bg-white">
+    <section
+      data-ds-key={focusKey}
+      className={`overflow-hidden rounded-lg border bg-white scroll-my-6 transition-[border-color,box-shadow] duration-300 ${
+        focused
+          ? "border-amber-400 shadow-[0_0_0_3px_rgba(245,158,11,0.3)]"
+          : "border-secondary/60"
+      }`}
+    >
       <header className="flex items-center justify-between gap-4 border-b border-secondary/60 bg-cream-background/60 px-4 py-3">
         <div className="flex min-w-0 flex-col gap-1">
           <h3 className="text-sm font-semibold text-primary">{title}</h3>
@@ -292,6 +334,7 @@ function SortableList({
   className?: string;
   children: React.ReactNode;
 }) {
+  const dndId = useId();
   const sensors = useSensors(useSensor(PointerSensor));
   const handleDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return;
@@ -302,6 +345,7 @@ function SortableList({
 
   return (
     <DndContext
+      id={dndId}
       sensors={sensors}
       collisionDetection={closestCenter}
       onDragEnd={handleDragEnd}
@@ -358,7 +402,28 @@ export default function ProductDetailPage() {
   const { register, control, handleSubmit, reset, watch, setValue, getValues } =
     useForm<ProductForm>({ defaultValues });
   const { isDirty, markClean, changes } = useUnsavedChanges(control, getValues);
+  const datasheetDirty = changes.some((c) => c.section === "Datasheet");
   const [isSaving, setIsSaving] = useState(false);
+  const [orderOpen, setOrderOpen] = useState(false);
+  const [datasheetOpen, setDatasheetOpen] = useState(false);
+  const [datasheetFocus, setDatasheetFocus] = useState<string | null>(null);
+  const datasheetFocusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusDatasheetField = (key: string) => {
+    const el = document.querySelector<HTMLElement>(
+      `[data-ds-key="${window.CSS.escape(key)}"]`,
+    );
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setDatasheetFocus(key);
+    if (datasheetFocusTimer.current) clearTimeout(datasheetFocusTimer.current);
+    datasheetFocusTimer.current = setTimeout(() => setDatasheetFocus(null), 2200);
+  };
+  const [areaTitle, setAreaTitle] = useState("");
+  const [datasheetText, setDatasheetText] = useState<
+    DatasheetSource["text"] | null
+  >(null);
+  const [previewSelection, setPreviewSelection] = useState<
+    Record<string, string>
+  >({});
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [subCategories, setSubCategories] = useState<SubCategoryOption[]>([]);
   const [configCategories, setConfigCategories] = useState<ConfigCategory[]>(
@@ -412,6 +477,7 @@ export default function ProductDetailPage() {
     const found = all.find((c: any) => c.slug === params.category);
     if (found) {
       setCategoryId(found._id);
+      setAreaTitle(found.title ?? "");
       setValue("category", found._id);
       if (isNew) markClean();
       const subRes = await fetch(
@@ -457,14 +523,20 @@ export default function ProductDetailPage() {
         subCategory: data.subCategory?._id ?? data.subCategory,
         showThumbInGallery: data.showThumbInGallery ?? true,
         showHoverInGallery: data.showHoverInGallery ?? true,
-        catalogPage: toFormString(data.catalogPage),
-        efficacy: toFormString(data.efficacy),
+        lumens: {
+          keys: (data.lumens?.keys ?? []).map(String),
+          entries: (data.lumens?.entries ?? []).map(
+            (e: { options?: unknown[]; efficacy?: number }) => ({
+              options: (e.options ?? []).map(String),
+              efficacy: e.efficacy != null ? String(e.efficacy) : "",
+            }),
+          ),
+        },
         variants: (data.variants ?? []).map((v: Partial<Record<keyof VariantRow, string | number>>) => ({
           code: v.code ?? "",
           label: v.label ?? "",
           wattage: toFormString(v.wattage),
           dimensions: v.dimensions ?? "",
-          lumens: toFormString(v.lumens),
         })),
         accessories: (data.accessories ?? []).map((a: Partial<ProductForm["accessories"][number]>) => ({
           group: a.group ?? "",
@@ -512,10 +584,11 @@ export default function ProductDetailPage() {
         },
         thirdSection: {
           title: data.thirdSection?.title ?? "",
-          items:
-            data.thirdSection?.items?.length > 0
-              ? data.thirdSection.items
-              : defaultValues.thirdSection.items,
+          hideVariantsTitle: data.thirdSection?.hideVariantsTitle ?? false,
+          items: (data.thirdSection?.items?.length > 0
+            ? data.thirdSection.items
+            : defaultValues.thirdSection.items
+          ).map((g: any) => ({ ...g, hideTitle: g.hideTitle ?? false })),
         },
         fourthSection: (Array.isArray(data.fourthSection)
           ? data.fourthSection
@@ -526,6 +599,7 @@ export default function ProductDetailPage() {
         })),
         datasheet: {
           image: data.datasheet?.image ?? "",
+          hiddenFields: data.datasheet?.hiddenFields ?? [],
           photometric: data.datasheet?.photometric ?? "",
           installationGuide: {
             link: data.datasheet?.installationGuide?.link ?? "",
@@ -555,12 +629,26 @@ export default function ProductDetailPage() {
   };
 
   useEffect(() => {
+    fetch("/api/admin/products/datasheet-settings")
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setDatasheetText)
+      .catch(() => setDatasheetText(null));
+  }, []);
+
+  useEffect(() => {
     resolveCategory();
     fetchConfigCategories();
     fetchCommonSpecs();
     fetchIcons();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.category]);
+
+  useEffect(() => {
+    configCategories
+      .filter((cc) => cc.isCommon)
+      .forEach((cc) => fetchOptionsForCategory(cc._id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [configCategories]);
 
   useEffect(() => {
     if (!isNew) fetchProduct().finally(() => setLoading(false));
@@ -571,16 +659,27 @@ export default function ProductDetailPage() {
   const onSubmit = async (formData: ProductForm) => {
     setIsSaving(true);
     try {
+      const lumenKeys = formData.lumens.keys;
       const payload = {
         ...formData,
-        catalogPage: toNumberOrNull(formData.catalogPage),
-        efficacy: toNumberOrNull(formData.efficacy),
+        lumens: {
+          keys: lumenKeys,
+          entries: formData.lumens.entries
+            .filter(
+              (e) =>
+                e.options.length === lumenKeys.length &&
+                (toNumberOrNull(e.efficacy) ?? 0) > 0,
+            )
+            .map((e) => ({
+              options: e.options,
+              efficacy: toNumberOrNull(e.efficacy),
+            })),
+        },
         variants: formData.variants.map((v) => ({
           code: v.code.trim(),
           label: v.label.trim(),
           wattage: toNumberOrNull(v.wattage),
           dimensions: v.dimensions.trim(),
-          lumens: toNumberOrNull(v.lumens),
         })),
         accessories: formData.accessories.map((a) => ({
           group: a.group.trim(),
@@ -597,7 +696,11 @@ export default function ProductDetailPage() {
               const found = formData.secondSection.commonConfigurations.find(
                 (c) => c.category === cc._id,
               );
-              return { category: cc._id, enabled: found ? found.enabled : true };
+              return {
+                category: cc._id,
+                enabled: found ? found.enabled : true,
+                ...(typeof found?.inCode === "boolean" ? { inCode: found.inCode } : {}),
+              };
             }),
         },
         specs: {
@@ -613,6 +716,7 @@ export default function ProductDetailPage() {
         },
         datasheet: {
           image: formData.datasheet.image,
+          hiddenFields: formData.datasheet.hiddenFields ?? [],
           // drop a pick whose photometric image was since removed
           photometric: formData.photometrics.some(
             (p) => p.image && p.image === formData.datasheet.photometric,
@@ -665,6 +769,155 @@ export default function ProductDetailPage() {
   };
 
   const commonConfigCategories = configCategories.filter((cc) => cc.isCommon);
+  const optionById = (categoryId: string, optionId: string) =>
+    optionsByCategory[categoryId]?.find((o) => o._id === optionId);
+  const lumenParams: LumenParam[] = [
+    ...(watch("secondSection.configurations") ?? [])
+      .filter((c) => c?.category)
+      .map((c) => ({
+        id: c.category,
+        title:
+          configCategories.find((cc) => cc._id === c.category)?.title ?? "",
+        options: (c.options ?? [])
+          .map((id) => optionById(c.category, id))
+          .filter((o): o is ConfigOption => !!o),
+      })),
+    ...commonConfigCategories
+      .filter((cc) => {
+        const entry = watch("secondSection.commonConfigurations")?.find(
+          (c) => c.category === cc._id,
+        );
+        return entry ? entry.enabled : true;
+      })
+      .map((cc) => ({
+        id: cc._id,
+        title: cc.title,
+        options: optionsByCategory[cc._id] ?? [],
+      })),
+  ];
+  const wattageParamId = configCategories.find(
+    (cc) => slugify(cc.title) === "wattage",
+  )?._id;
+
+  const previewConfigs = lumenParams
+    .filter((p) => p.options.length)
+    .map((p) => {
+      const family = (watch("secondSection.configurations") ?? []).find(
+        (c) => c?.category === p.id,
+      );
+      const common = configCategories.find((cc) => cc._id === p.id);
+      const commonEntry = watch("secondSection.commonConfigurations")?.find(
+        (c) => c.category === p.id,
+      );
+      const inCode = family
+        ? family.inCode !== false
+        : (commonEntry?.inCode ?? common?.inCode ?? true);
+      const chosen =
+        p.options.find((o) => o._id === previewSelection[p.id]) ?? p.options[0];
+      return { ...p, inCode, chosen, isSize: slugify(p.title) === "size" };
+    });
+  const datasheetSource: DatasheetSource = {
+    product: {
+      name: watch("title") ?? "",
+      category: areaTitle,
+      description: watch("description") ?? "",
+    },
+    selectedOptions: previewConfigs.map((c) => ({
+      attribute: { id: c.id, label: c.title },
+      option: { id: c.chosen._id, code: c.chosen.code ?? "", label: c.chosen.label ?? "" },
+    })),
+    productCode: buildProductCode(
+      watch("productCode") ?? "",
+      previewConfigs.map((c) => ({
+        code: c.chosen.code ?? "",
+        isSize: c.isSize,
+        inCode: c.inCode,
+      })),
+    ),
+    summary: previewConfigs
+      .map((c) => c.chosen.label)
+      .filter(Boolean)
+      .join(" - "),
+    datasheetImage: watch("datasheet.image") || undefined,
+    photometricImage:
+      (watch("photometrics") ?? []).find(
+        (p) => p.image && p.image === watch("datasheet.photometric"),
+      )?.image || undefined,
+    installationGuideLink: watch("datasheet.installationGuide.link") || undefined,
+    icons: {
+      common: allIcons
+        .filter((i) => i.isCommon)
+        .filter((i) => {
+          const entry = watch("datasheet.icons.common")?.find(
+            (c) => c.icon === i._id,
+          );
+          return entry ? entry.enabled : true;
+        })
+        .map((i) => i.image),
+      specific: (watch("datasheet.icons.specific") ?? [])
+        .map((id) => allIcons.find((i) => i._id === id)?.image ?? "")
+        .filter(Boolean),
+    },
+    lumens: {
+      keys: watch("lumens.keys") ?? [],
+      entries: (watch("lumens.entries") ?? [])
+        .map((e) => ({ options: e.options, efficacy: Number(e.efficacy) }))
+        .filter((e) => Number.isFinite(e.efficacy) && e.efficacy > 0),
+    },
+    hidden: watch("datasheet.hiddenFields") ?? [],
+    text: datasheetText,
+    variants: (watch("variants") ?? []).map((v) => ({
+      wattage: toNumberOrNull(v.wattage),
+      dimensions: v.dimensions,
+    })),
+    technicalSpecs: (watch("thirdSection.items") ?? []).flatMap(
+      (g) => g.items ?? [],
+    ),
+  };
+  const fullPreview = datasheetPreviewData({ ...datasheetSource, hidden: [] });
+  const datasheetRows = [
+    { label: "Family", value: fullPreview.product.name },
+    { label: "Code", value: fullPreview.product.code, hideKey: "Code" },
+    {
+      label: "Description",
+      value: fullPreview.product.description,
+      hideKey: "Description",
+    },
+    ...fullPreview.specs.map((row) => ({ ...row, hideKey: row.label })),
+    {
+      label: "Disclaimer",
+      value: fullPreview.disclaimer,
+      hideKey: "Disclaimer",
+      muted: true,
+    },
+    {
+      label: "Footer note",
+      value: fullPreview.operatingNote,
+      hideKey: "Footer note",
+      muted: true,
+    },
+  ];
+  const datasheetEye = (key: string) => {
+    const shown = !(watch("datasheet.hiddenFields") ?? []).includes(key);
+    return (
+      <EyeToggle
+        shown={shown}
+        onToggle={() => toggleDatasheetField(key)}
+        shownLabel="Shown on the datasheet — click to hide"
+        hiddenLabel="Hidden from the datasheet — click to show"
+      />
+    );
+  };
+  const toggleDatasheetField = (key: string) => {
+    const current = getValues("datasheet.hiddenFields") ?? [];
+    setValue(
+      "datasheet.hiddenFields",
+      current.includes(key)
+        ? current.filter((k) => k !== key)
+        : [...current, key],
+      { shouldDirty: true },
+    );
+  };
   const commonIcons = allIcons.filter((i) => i.isCommon);
   const nonCommonIcons = allIcons.filter((i) => !i.isCommon);
 
@@ -681,10 +934,20 @@ export default function ProductDetailPage() {
       hasSizeSuffix = true;
     } else slotLabels[idx] = `X${++slotCount}`;
   });
+  const commonCodeSlots = configCategories
+    .filter((cc) => cc.isCommon)
+    .filter((cc) => {
+      const entry = watch("secondSection.commonConfigurations")?.find(
+        (c) => c.category === cc._id,
+      );
+      return (entry ? entry.enabled : true) && (entry?.inCode ?? cc.inCode ?? true);
+    })
+    .map(() => `X${++slotCount}`);
   const codeTemplate =
     [
       `BR-${watch("productCode") || "XXX"}`,
       ...slotLabels.filter((s) => s.startsWith("X")),
+      ...commonCodeSlots,
     ].join("-") + (hasSizeSuffix ? "/size" : "");
   const watchedCommonSpecs = watch("specs.common");
   const watchedCommonIcons = watch("datasheet.icons.common");
@@ -734,23 +997,24 @@ export default function ProductDetailPage() {
     );
   };
 
-  const toggleCommonConfiguration = (categoryId: string, enabled: boolean) => {
+  const updateCommonConfiguration = (
+    categoryId: string,
+    patch: { enabled?: boolean; inCode?: boolean },
+  ) => {
     const current = getValues("secondSection.commonConfigurations") ?? [];
     const idx = current.findIndex((c) => c.category === categoryId);
-    if (idx === -1) {
-      setValue("secondSection.commonConfigurations", [
-        ...current,
-        { category: categoryId, enabled },
-      ]);
-    } else {
-      const next = [...current];
-      next[idx] = { ...next[idx], enabled };
-      setValue("secondSection.commonConfigurations", next);
-    }
+    const next =
+      idx === -1
+        ? [...current, { category: categoryId, enabled: true, ...patch }]
+        : current.map((c, j) => (j === idx ? { ...c, ...patch } : c));
+    setValue("secondSection.commonConfigurations", next, { shouldDirty: true });
   };
+  const toggleCommonConfiguration = (categoryId: string, enabled: boolean) =>
+    updateCommonConfiguration(categoryId, { enabled });
 
   return (
     <AdminLoadable loading={loading}>
+    <AdminPageTitle title={watch("title") ?? ""} />
     <div className="flex flex-col gap-6">
       <form className="flex flex-col gap-6" onSubmit={handleSubmit(onSubmit)}>
         {/* Key Details */}
@@ -789,9 +1053,7 @@ export default function ProductDetailPage() {
               hint={
                 <>
                   Code prefix builds the ordering code (BR-
-                  {watch("productCode") || "XXX"} …). Ref. lm/W is the
-                  client&apos;s efficacy at CRI 80 / 3000K and calculates
-                  lumens for every luminaire row.
+                  {watch("productCode") || "XXX"} …).
                 </>
               }
             >
@@ -825,27 +1087,9 @@ export default function ProductDetailPage() {
                   )}
                 />
               </div>
-              <div className="grid grid-cols-3 gap-3">
-                <div className="flex flex-col gap-2">
-                  <Label className="font-bold">Code Prefix</Label>
-                  <Input {...register("productCode")} placeholder="e.g. SPI" />
-                </div>
-                <div className="flex flex-col gap-2">
-                  <Label className="font-bold">Catalogue Page</Label>
-                  <Input
-                    {...register("catalogPage")}
-                    inputMode="numeric"
-                    placeholder="e.g. 70"
-                  />
-                </div>
-                <div className="flex flex-col gap-2">
-                  <Label className="font-bold">Ref. lm/W</Label>
-                  <Input
-                    {...register("efficacy")}
-                    inputMode="decimal"
-                    placeholder="CRI 80 · 3000K"
-                  />
-                </div>
+              <div className="flex flex-col gap-2">
+                <Label className="font-bold">Code Prefix</Label>
+                <Input {...register("productCode")} placeholder="e.g. SPI" />
               </div>
             </div>
             </FieldGroup>
@@ -1237,7 +1481,7 @@ export default function ProductDetailPage() {
             {/* common config categories — managed under Products > Configuration, enabled by default */}
             <FieldGroup
               title="Common Configurations"
-              hint="Includes the category and every one of its current options; the first option is the default. Untick to exclude it from this family."
+              hint="Includes the category and every one of its current options; click a name to exclude it from this family; the eye sets whether it prints in the code."
               actions={
                 <span className="text-xs text-description-color">
                   {
@@ -1264,9 +1508,10 @@ export default function ProductDetailPage() {
                       (c) => c.category === cc._id,
                     );
                     const enabled = entry ? entry.enabled : true;
+                    const inCode = entry?.inCode ?? cc.inCode ?? true;
                     return (
+                      <div key={cc._id} className="flex items-center gap-1">
                       <button
-                        key={cc._id}
                         type="button"
                         onClick={() =>
                           toggleCommonConfiguration(cc._id, !enabled)
@@ -1279,12 +1524,18 @@ export default function ProductDetailPage() {
                       >
                         {enabled && <RiCheckLine size={14} />}
                         {cc.title}
-                        {cc.inCode === false && (
-                          <span className="text-[11px] opacity-70">
-                            (not in code)
-                          </span>
-                        )}
                       </button>
+                      {enabled && (
+                        <EyeToggle
+                          shown={inCode}
+                          onToggle={() =>
+                            updateCommonConfiguration(cc._id, { inCode: !inCode })
+                          }
+                          shownLabel="In code — click to hide from code"
+                          hiddenLabel="Not in code (description only) — click to add to code"
+                        />
+                      )}
+                      </div>
                     );
                   })}
                 </div>
@@ -1293,8 +1544,17 @@ export default function ProductDetailPage() {
 
             <FieldGroup
               title="Parameters"
-              hint="Drag to reorder. The order sets the code slots X1, X2 … on the product page."
+              hint="Use Order to set the sequence. The order sets the code slots X1, X2 … on the product page. A closed eye keeps a parameter out of the code but in the description and datasheet."
               actions={
+                <div className="flex items-center gap-2">
+                <AdminButton
+                  variant="outline"
+                  icon={ListOrdered}
+                  onClick={() => setOrderOpen(true)}
+                  disabled={configArray.fields.length < 2}
+                >
+                  Order
+                </AdminButton>
                 <AdminButton
                   icon={Plus}
                   onClick={() =>
@@ -1308,8 +1568,79 @@ export default function ProductDetailPage() {
                 >
                   Add Parameter
                 </AdminButton>
+                </div>
               }
             >
+
+              <Dialog open={orderOpen} onOpenChange={setOrderOpen}>
+                <DialogContent className="max-w-md">
+                  <DialogHeader>
+                    <DialogTitle>Parameter order</DialogTitle>
+                    <DialogDescription>
+                      Move parameters up or down, or drag a row. The order sets
+                      the code slots X1, X2 …
+                    </DialogDescription>
+                  </DialogHeader>
+                  <SortableList
+                    ids={configArray.fields.map((f) => f.id)}
+                    onMove={configArray.move}
+                    className="flex flex-col gap-2"
+                  >
+                    {configArray.fields.map((field, i) => {
+                      const c = watchedConfigurations?.[i];
+                      const title =
+                        configCategories.find((cc) => cc._id === c?.category)
+                          ?.title || "Untitled parameter";
+                      const last = i === configArray.fields.length - 1;
+                      return (
+                        <SortableCard
+                          key={field.id}
+                          id={field.id}
+                          className="flex items-center gap-2 rounded-lg border border-secondary/60 bg-white px-2 py-1.5"
+                        >
+                          {(handle) => (
+                            <>
+                              {handle}
+                              <span className="w-12 shrink-0 text-center font-mono text-xs text-description-color">
+                                {slotLabels[i] || "—"}
+                              </span>
+                              <span className="flex-1 truncate text-sm">
+                                {title}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => configArray.move(i, i - 1)}
+                                disabled={i === 0}
+                                aria-label={`Move ${title} up`}
+                                className="flex h-8 w-8 items-center justify-center rounded-md text-description-color hover:bg-secondary/20 hover:text-primary disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+                              >
+                                <ArrowUp size={16} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => configArray.move(i, i + 1)}
+                                disabled={last}
+                                aria-label={`Move ${title} down`}
+                                className="flex h-8 w-8 items-center justify-center rounded-md text-description-color hover:bg-secondary/20 hover:text-primary disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+                              >
+                                <ArrowDown size={16} />
+                              </button>
+                            </>
+                          )}
+                        </SortableCard>
+                      );
+                    })}
+                  </SortableList>
+                  <div className="rounded-lg bg-primary/5 border border-primary/20 px-3 py-2 font-mono text-sm">
+                    {codeTemplate}
+                  </div>
+                  <div className="flex justify-end">
+                    <AdminButton onClick={() => setOrderOpen(false)}>
+                      Done
+                    </AdminButton>
+                  </div>
+                </DialogContent>
+              </Dialog>
 
               <div className="rounded-lg bg-primary/5 border border-primary/20 px-4 py-3 flex flex-col gap-1">
                 <span className="text-xs text-description-color">
@@ -1319,11 +1650,11 @@ export default function ProductDetailPage() {
                   {codeTemplate}
                 </span>
                 <span className="text-xs text-description-color">
-                  Parameters marked &quot;In code&quot; fill slots X1, X2 … in
-                  order. Others (e.g. IP) stay selectable but only change the
-                  description. Size is printed as a suffix (/O1, /H400).
-                  Common parameters (CRI, Control Type) are added
-                  automatically and are not part of the code.
+                  Parameters with the eye open fill slots X1, X2 … in order,
+                  followed by common parameters with the eye open. Closed-eye
+                  parameters stay selectable and appear in the description and
+                  datasheet, but not in the code. Size is printed as a suffix
+                  (/O1, /H400).
                 </span>
               </div>
 
@@ -1370,10 +1701,9 @@ export default function ProductDetailPage() {
                     id={field.id}
                     className="flex flex-col gap-4 rounded-lg border border-secondary/60 bg-cream-background/30 p-5"
                   >
-                    {(handle) => (
+                    {() => (
                     <>
                     <div className="flex items-center justify-between gap-3">
-                      {handle}
                       <span
                         className={`w-10 shrink-0 text-center rounded-md border px-2 py-1.5 font-mono text-xs ${
                           slotLabels[i]
@@ -1432,21 +1762,18 @@ export default function ProductDetailPage() {
                           )}
                         />
                       </div>
-                      <label className="flex items-center gap-2 shrink-0 cursor-pointer text-sm">
-                        <Controller
-                          name={`secondSection.configurations.${i}.inCode`}
-                          control={control}
-                          render={({ field }) => (
-                            <input
-                              type="checkbox"
-                              className="size-4"
-                              checked={field.value !== false}
-                              onChange={(e) => field.onChange(e.target.checked)}
-                            />
-                          )}
-                        />
-                        In code
-                      </label>
+                      <Controller
+                        name={`secondSection.configurations.${i}.inCode`}
+                        control={control}
+                        render={({ field }) => (
+                          <EyeToggle
+                            shown={field.value !== false}
+                            onToggle={() => field.onChange(field.value === false)}
+                            shownLabel="In code — click to hide from code"
+                            hiddenLabel="Not in code (description only) — click to add to code"
+                          />
+                        )}
+                      />
                       <button
                         type="button"
                         onClick={() => configArray.remove(i)}
@@ -1604,12 +1931,48 @@ export default function ProductDetailPage() {
         </AdminItemContainer>
 
         <AdminItemContainer>
+          <Label main>Lumens</Label>
+          <div className="p-6 flex flex-col gap-5">
+            <FieldGroup
+              title="Efficacy Table"
+              hint="Lumens are printed only on the generated datasheet: selected wattage × the efficacy of the selected combination (e.g. CRI 80 + 2700K = 85 lm/W → 10W gives 850 lm)."
+            >
+              <Controller
+                name="lumens"
+                control={control}
+                render={({ field }) => (
+                  <LumenTableEditor
+                    params={lumenParams}
+                    wattageParamId={wattageParamId}
+                    value={field.value ?? { keys: [], entries: [] }}
+                    onChange={field.onChange}
+                  />
+                )}
+              />
+            </FieldGroup>
+          </div>
+        </AdminItemContainer>
+
+        <AdminItemContainer>
           <Label main>Luminaires (Variants)</Label>
           <div className="p-6 flex flex-col gap-5">
             <FieldGroup
               title="Luminaires"
-              hint="One row per luminaire on the client's Luminaires sheet. Leave lumens empty to calculate wattage × Ref. lm/W. Rows show as the Variants table on the product page."
+              hint="One row per luminaire on the client's Luminaires sheet. Rows show as the Variants table on the product page; the eye shows or hides its “Variants” title."
               actions={
+              <div className="flex items-center gap-2">
+              <Controller
+                name="thirdSection.hideVariantsTitle"
+                control={control}
+                render={({ field }) => (
+                  <EyeToggle
+                    shown={!field.value}
+                    onToggle={() => field.onChange(!field.value)}
+                    shownLabel="Title shown on product page — click to hide"
+                    hiddenLabel="Title hidden on product page — click to show"
+                  />
+                )}
+              />
               <AdminButton
                 icon={Plus}
                 onClick={() =>
@@ -1618,42 +1981,33 @@ export default function ProductDetailPage() {
                     label: "",
                     wattage: "",
                     dimensions: "",
-                    lumens: "",
                   })
                 }
               >
                 Add Luminaire
               </AdminButton>
+              </div>
               }
             >
             {variantsArray.fields.length > 0 && (
-              <div className="grid grid-cols-[1.4fr_1.4fr_0.6fr_1.6fr_0.8fr_auto] gap-2 text-xs font-bold text-description-color">
+              <div className="grid grid-cols-[1.4fr_1.6fr_0.6fr_1.8fr_auto] gap-2 text-xs font-bold text-description-color">
                 <span>Code</span>
                 <span>Variant</span>
                 <span>W</span>
                 <span>Dimensions</span>
-                <span>Lumens</span>
                 <span className="w-9" />
               </div>
             )}
             {variantsArray.fields.map((field, i) => {
-              const w = toNumberOrNull(watch(`variants.${i}.wattage`));
-              const eff = toNumberOrNull(watch("efficacy"));
-              const calc = w && eff ? Math.round((w * eff) / 10) * 10 : null;
               return (
                 <div
                   key={field.id}
-                  className="grid grid-cols-[1.4fr_1.4fr_0.6fr_1.6fr_0.8fr_auto] gap-2 items-center"
+                  className="grid grid-cols-[1.4fr_1.6fr_0.6fr_1.8fr_auto] gap-2 items-center"
                 >
                   <Input {...register(`variants.${i}.code`)} placeholder="BR-SPI 10 R S X X X X" />
                   <Input {...register(`variants.${i}.label`)} placeholder="10W" />
                   <Input {...register(`variants.${i}.wattage`)} inputMode="decimal" placeholder="10" />
                   <Input {...register(`variants.${i}.dimensions`)} placeholder="D 75 × H 100 mm" />
-                  <Input
-                    {...register(`variants.${i}.lumens`)}
-                    inputMode="numeric"
-                    placeholder={calc ? `${calc} (auto)` : "auto"}
-                  />
                   <button
                     type="button"
                     onClick={() => variantsArray.remove(i)}
@@ -1739,7 +2093,7 @@ export default function ProductDetailPage() {
                 <AdminButton
                   icon={Plus}
                   onClick={() =>
-                    sectionItemsArray.append({ title: "", items: [] })
+                    sectionItemsArray.append({ title: "", hideTitle: false, items: [] })
                   }
                 >
                   Add Item
@@ -1802,10 +2156,127 @@ export default function ProductDetailPage() {
         </AdminItemContainer>
 
         {/* Datasheet */}
-        <AdminItemContainer>
-          <Label main>Datasheet</Label>
-          <div className="p-6 flex flex-col gap-5">
-            <FieldGroup title="Datasheet Image">
+        <button
+          type="button"
+          onClick={() => setDatasheetOpen(true)}
+          className="flex w-full items-center justify-between rounded-xl border border-secondary/60 bg-white text-left shadow-[0_1px_2px_rgba(10,10,10,0.04)] transition-[border-color,box-shadow] duration-300 hover:border-secondary hover:bg-cream-background/40 hover:shadow-[0_6px_18px_-12px_rgba(10,10,10,0.2)] cursor-pointer"
+        >
+          <div className="min-w-0 flex-1 pointer-events-none">
+            <Label main>Datasheet</Label>
+          </div>
+          <span
+            aria-hidden
+            className="mr-4 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-secondary/70 bg-white text-description-color"
+          >
+            <Maximize2 className="h-4 w-4" />
+          </span>
+        </button>
+
+        <Dialog open={datasheetOpen} onOpenChange={setDatasheetOpen}>
+          <DialogContent
+            className="flex h-[99vh] max-h-[99vh] w-[99vw] max-w-[99vw] flex-col gap-0 overflow-hidden p-0"
+            closeClassName="top-[10px] border-white/30 bg-white/10 text-white shadow-none hover:border-white hover:bg-white hover:text-primary focus-visible:ring-white/30"
+          >
+            <DialogHeader className="h-14 shrink-0 flex-row items-center gap-3 space-y-0 border-b-0 bg-primary px-5 py-0 pb-0 pr-16">
+              <DialogTitle className="text-base text-white">
+                Datasheet{watch("title") ? ` — ${watch("title")}` : ""}
+              </DialogTitle>
+              <DialogDescription className="sr-only">
+                Edit and preview this family&apos;s datasheet.
+              </DialogDescription>
+              <div className="ml-auto flex items-center gap-3">
+                {datasheetDirty ? (
+                  <span className="flex items-center gap-2 rounded-full bg-amber-400/15 px-3 py-1 text-xs text-amber-300">
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                    Unsaved changes
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1.5 text-xs text-white/50">
+                    <RiCheckLine size={14} />
+                    All changes saved
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={handleSubmit(onSubmit)}
+                  disabled={!isDirty || isSaving}
+                  title="Saves the family, including any other unsaved edits on this page"
+                  className="flex h-9 cursor-pointer items-center gap-2 rounded-full bg-white px-4 text-[13.5px] font-medium text-primary transition-[background-color,transform,opacity] duration-200 hover:bg-white/85 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40"
+                >
+                  {isSaving ? (
+                    <RiLoader4Line className="animate-spin" size={16} />
+                  ) : (
+                    <RiSaveLine size={16} />
+                  )}
+                  {isSaving ? "Saving…" : "Save"}
+                </button>
+              </div>
+            </DialogHeader>
+          <div className="flex min-h-0 flex-1 gap-4 p-3">
+          <div className="min-w-0 flex-1 overflow-y-auto pr-2">
+          <div className="flex flex-col gap-5 [&>*]:shrink-0">
+            <FieldGroup
+              title="Preview Selection"
+              hint="Pick the options the preview is generated with. Visitors make their own selection on the website; this only drives the preview."
+            >
+              {previewConfigs.length === 0 ? (
+                <p className="text-sm text-description-color">
+                  Add parameters to the configurator to preview a configured
+                  datasheet.
+                </p>
+              ) : (
+                <div className="grid grid-cols-2 gap-3">
+                  {previewConfigs.map((c) => (
+                    <div key={c.id} className="flex flex-col gap-1.5">
+                      <Label className="text-xs text-description-color">
+                        {c.title}
+                      </Label>
+                      <Select
+                        value={c.chosen._id}
+                        onValueChange={(val) =>
+                          setPreviewSelection((prev) => ({ ...prev, [c.id]: val }))
+                        }
+                      >
+                        <SelectTrigger className="cursor-pointer w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {c.options.map((o) => (
+                            <SelectItem
+                              className="cursor-pointer"
+                              key={o._id}
+                              value={o._id}
+                            >
+                              {o.label || o.code}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </FieldGroup>
+
+            <FieldGroup
+              title="On the Datasheet"
+              hint="Built from this family's selected options, Lumens, Luminaires and Technical Specification panels. Use the eye to hide a field. Shared text (disclaimer, footer, labels) is edited under Products → Master Data → Datasheet."
+            >
+              <DatasheetDataList
+                rows={datasheetRows}
+                hidden={watch("datasheet.hiddenFields") ?? []}
+                onToggle={toggleDatasheetField}
+                focusKey={datasheetFocus}
+              />
+            </FieldGroup>
+
+            <FieldGroup
+              title="Datasheet Image"
+              focusKey="Datasheet image"
+              focused={datasheetFocus === "Datasheet image"}
+              hint="Without an image the dimension drawing is shown. The eye hides this block from the datasheet."
+              actions={datasheetEye("Datasheet image")}
+            >
               <Controller
                 name="datasheet.image"
                 control={control}
@@ -1817,6 +2288,9 @@ export default function ProductDetailPage() {
 
             <FieldGroup
               title="Photometric"
+              focusKey="Photometric"
+              focused={datasheetFocus === "Photometric"}
+              actions={datasheetEye("Photometric")}
               hint="Shown under the specifications on the generated datasheet PDF. Choose from this product's Photometric Images above."
             >
               <Controller
@@ -1873,6 +2347,9 @@ export default function ProductDetailPage() {
 
             <FieldGroup
               title="Installation Guide"
+              focusKey="Installation QR"
+              focused={datasheetFocus === "Installation QR"}
+              actions={datasheetEye("Installation QR")}
               hint="Used by the QR code on the generated datasheet PDF — the QR only appears when a guide is uploaded here."
             >
               <Controller
@@ -1898,8 +2375,11 @@ export default function ProductDetailPage() {
               {/* common icons — managed under Products > Master Data > Icons, enabled by default */}
               <FieldGroup
                 title="Common Icons"
+                focusKey="Common icons"
+                focused={datasheetFocus === "Common icons"}
                 hint="Managed under Products → Master Data → Icons. Untick to exclude from this family."
                 actions={
+                  <div className="flex items-center gap-3">
                   <span className="text-xs text-description-color">
                     {commonIcons.filter((ci) => {
                       const entry = watchedCommonIcons?.find(
@@ -1909,6 +2389,8 @@ export default function ProductDetailPage() {
                     }).length}{" "}
                     of {commonIcons.length} enabled
                   </span>
+                  {datasheetEye("Common icons")}
+                  </div>
                 }
               >
                 {commonIcons.length === 0 ? (
@@ -1957,12 +2439,17 @@ export default function ProductDetailPage() {
               {/* product-specific icons, picked from the non-common master list */}
               <FieldGroup
                 title="Product Specific Icons"
+                focusKey="Specific icons"
+                focused={datasheetFocus === "Specific icons"}
                 hint="Pick extra icons for this family only."
                 actions={
+                  <div className="flex items-center gap-3">
                   <span className="text-xs text-description-color">
                     {watchedSpecificIcons?.length ?? 0} of{" "}
                     {nonCommonIcons.length} selected
                   </span>
+                  {datasheetEye("Specific icons")}
+                  </div>
                 }
               >
                 {nonCommonIcons.length === 0 ? (
@@ -2007,7 +2494,19 @@ export default function ProductDetailPage() {
                 )}
               </FieldGroup>
           </div>
-        </AdminItemContainer>
+          </div>
+          <div className="h-full shrink-0 aspect-[210/297]">
+            {datasheetOpen && (
+              <DatasheetPreview
+                source={datasheetSource}
+                className="h-full w-full"
+                onPick={focusDatasheetField}
+              />
+            )}
+          </div>
+          </div>
+          </DialogContent>
+        </Dialog>
 
         <AdminPageActions isDirty={isDirty} changes={changes} className="z-50">
           <AdminButton
@@ -2022,6 +2521,35 @@ export default function ProductDetailPage() {
       </form>
     </div>
     </AdminLoadable>
+  );
+}
+
+function EyeToggle({
+  shown,
+  onToggle,
+  shownLabel,
+  hiddenLabel,
+}: {
+  shown: boolean;
+  onToggle: () => void;
+  shownLabel: string;
+  hiddenLabel: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      title={shown ? shownLabel : hiddenLabel}
+      aria-label={shown ? shownLabel : hiddenLabel}
+      aria-pressed={shown}
+      className="flex items-center justify-center h-9 w-9 shrink-0 rounded-lg border border-secondary/40 bg-white hover:bg-secondary/10 active:scale-95 transition-all cursor-pointer"
+    >
+      {shown ? (
+        <RiEyeLine className="text-green-600" size={18} />
+      ) : (
+        <RiEyeOffLine className="text-gray-500" size={18} />
+      )}
+    </button>
   );
 }
 
@@ -2047,6 +2575,18 @@ function ThirdSectionItem({
         <Input
           {...register(`thirdSection.items.${index}.title`)}
           placeholder="Item Title"
+        />
+        <Controller
+          name={`thirdSection.items.${index}.hideTitle`}
+          control={control}
+          render={({ field }) => (
+            <EyeToggle
+              shown={!field.value}
+              onToggle={() => field.onChange(!field.value)}
+              shownLabel="Title shown on product page — click to hide"
+              hiddenLabel="Title hidden on product page — click to show"
+            />
+          )}
         />
         <button
           type="button"

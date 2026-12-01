@@ -16,7 +16,7 @@ import {
   GetProductResult,
 } from "@/app/types/product";
 import { slugify } from "@/lib/utils/slugify";
-import { variantLumens } from "@/lib/utils/variantLumens";
+import { getDatasheetText } from "@/lib/services/datasheetSettings.service";
 
 function serialize<T>(doc: unknown): T {
   return JSON.parse(JSON.stringify(doc));
@@ -76,13 +76,18 @@ function populateProductDetail(query: ReturnType<typeof ProductModel.findOne>) {
 async function mergeCommonConfigurations(
   product: Product & {
     secondSection: {
-      commonConfigurations?: { category: unknown; enabled: boolean }[];
+      commonConfigurations?: {
+        category: unknown;
+        enabled: boolean;
+        inCode?: boolean;
+      }[];
     };
   },
 ): Promise<ProductConfiguration[]> {
-  const enabled = (product.secondSection.commonConfigurations ?? [])
-    .filter((c) => c.enabled && c.category && typeof c.category === "object")
-    .map((c) => c.category as ConfigCategory);
+  const entries = (product.secondSection.commonConfigurations ?? []).filter(
+    (c) => c.enabled && c.category && typeof c.category === "object",
+  );
+  const enabled = entries.map((c) => c.category as ConfigCategory);
 
   if (!enabled.length) return product.secondSection.configurations;
 
@@ -94,7 +99,7 @@ async function mergeCommonConfigurations(
     }),
   );
 
-  const commonEntries: ProductConfiguration[] = enabled.map((category) => {
+  const commonEntries: ProductConfiguration[] = enabled.map((category, i) => {
     const categoryOptions = options.filter(
       (o) =>
         (typeof o.category === "string" ? o.category : o.category._id) ===
@@ -103,7 +108,7 @@ async function mergeCommonConfigurations(
     return {
       category,
       options: categoryOptions,
-      inCode: category.inCode ?? true,
+      inCode: entries[i].inCode ?? category.inCode ?? true,
     };
   });
 
@@ -133,15 +138,11 @@ export async function getProductBySlug(
     product.thirdSection.items = [
       {
         title: "Variants",
-        items: product.variants.map((v) => {
-          const lm = variantLumens(v, product.efficacy);
-          return {
-            key: v.label || v.code,
-            value: [v.dimensions, lm ? `${lm.toLocaleString("en-US")} lm` : ""]
-              .filter(Boolean)
-              .join(" · "),
-          };
-        }),
+        hideTitle: product.thirdSection.hideVariantsTitle ?? false,
+        items: product.variants.map((v) => ({
+          key: v.wattage ? `${v.wattage}W` : v.label || v.code,
+          value: v.dimensions,
+        })),
       },
       ...(product.thirdSection.items ?? []).filter(
         (g) => g.title !== "Variants",
@@ -153,6 +154,8 @@ export async function getProductBySlug(
     product.category?._id ? { category: product.category._id } : {},
   );
   const moreProducts = relatedProducts.filter((p) => p._id !== product._id);
+
+  product.datasheetText = await getDatasheetText();
 
   return { product, moreProducts };
 }

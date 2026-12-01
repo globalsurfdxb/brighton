@@ -28,6 +28,7 @@ import {
   Line,
 } from "@react-pdf/renderer";
 import type { DatasheetData } from "./types";
+import { MARKER_PREFIX } from "./markers";
 
 // Brand typeface: ITC Avant Garde Gothic Book for all text.
 // This module is only ever loaded in the browser (see generateDatasheet.tsx),
@@ -206,7 +207,7 @@ function DimensionDrawing({
 }: {
   diameter: number;
   height: number;
-  cutout: number;
+  cutout: number | null;
 }) {
   const W = 150;
   const H = 96;
@@ -280,16 +281,38 @@ function DimensionDrawing({
         {`${height}`}
       </Text>
 
-      {/* cutout label */}
-      <Text
-        x={W / 2}
-        y={y0 + bodyH + 12}
-        style={{ fontSize: 6, fill: COLORS.muted }}
-        textAnchor="middle"
-      >
-        {`Cutout Ø ${cutout}`}
-      </Text>
+      {cutout ? (
+        <Text
+          x={W / 2}
+          y={y0 + bodyH + 12}
+          style={{ fontSize: 6, fill: COLORS.muted }}
+          textAnchor="middle"
+        >
+          {`Cutout Ø ${cutout}`}
+        </Text>
+      ) : null}
     </Svg>
+  );
+}
+
+/* ------------------------------- markers -------------------------------- */
+
+function Marker({ on, id }: { on: boolean; id: string }) {
+  if (!on) return null;
+  return (
+    <Text
+      style={{
+        position: "absolute",
+        top: 0,
+        left: 0,
+        width: 400,
+        fontSize: 2,
+        color: "#ffffff",
+      }}
+      wrap={false}
+    >
+      {`${MARKER_PREFIX}${encodeURIComponent(id)}`}
+    </Text>
   );
 }
 
@@ -304,7 +327,7 @@ export function DatasheetDocument({ data }: { data: DatasheetData }) {
       creator={data.brand.name}
       producer={data.brand.name}
     >
-      <Page size="A4" style={styles.page}>
+      <Page size="A4" style={styles.page} wrap={false}>
         {/* header */}
         <View style={styles.header}>
           <Image src="/assets/logos/brighton-wordmark.png" style={styles.wordmark} />
@@ -322,54 +345,82 @@ export function DatasheetDocument({ data }: { data: DatasheetData }) {
             ))}
 
             {data.installationGuideLink && data.qrCodeImage ? (
-              <>
+              <View style={{ position: "relative" }}>
+                <Marker on={data.markers} id="Installation QR" />
                 <Image src={data.qrCodeImage} style={styles.qrBox} />
                 <View style={styles.qrCaption}>
                   <Text style={styles.qrCaptionText}>Installation</Text>
                 </View>
                 <Text style={styles.installNote}>{data.installationNote}</Text>
-              </>
+              </View>
             ) : null}
 
-            <View style={{ marginTop: 16 }}>
-              <Text style={styles.sectionHeading}>Disclaimer</Text>
-              <Text style={styles.disclaimerText}>{data.disclaimer}</Text>
-            </View>
+            {data.disclaimer ? (
+              <View style={{ marginTop: 16, position: "relative" }}>
+                <Marker on={data.markers} id="Disclaimer" />
+                <Text style={styles.sectionHeading}>Disclaimer</Text>
+                <Text style={styles.disclaimerText}>{data.disclaimer}</Text>
+              </View>
+            ) : null}
           </View>
 
           {/* main column */}
           <View style={styles.main}>
-            <Text style={styles.productName}>{data.product.name}</Text>
-            <Text style={styles.productCode}>{data.product.code}</Text>
-
-            <View style={styles.visualRow}>
-              {data.datasheetImage ? (
-                <Image src={data.datasheetImage} style={styles.datasheetImage} />
-              ) : (
-                <DimensionDrawing
-                  diameter={data.dimensions.diameter}
-                  height={data.dimensions.height}
-                  cutout={data.dimensions.cutout}
-                />
-              )}
+            <View style={{ position: "relative" }}>
+              <Marker on={data.markers} id="Family" />
+              <Text style={styles.productName}>{data.product.name}</Text>
             </View>
+            {data.product.code ? (
+              <View style={{ position: "relative" }}>
+                <Marker on={data.markers} id="Code" />
+                <Text style={styles.productCode}>{data.product.code}</Text>
+              </View>
+            ) : null}
+
+            {data.showVisual ? (
+              <View style={[styles.visualRow, { position: "relative" }]}>
+                <Marker on={data.markers} id="Datasheet image" />
+                {data.datasheetImage ? (
+                  <Image src={data.datasheetImage} style={styles.datasheetImage} />
+                ) : data.dimensions ? (
+                  <DimensionDrawing
+                    diameter={data.dimensions.diameter}
+                    height={data.dimensions.height}
+                    cutout={data.dimensions.cutout}
+                  />
+                ) : null}
+              </View>
+            ) : null}
 
             {data.icons.length > 0 ? (
               <View style={styles.iconRow}>
                 {data.icons.map((icon, i) => (
-                  <Image key={i} src={icon} style={styles.iconImage} />
+                  <View key={i} style={{ position: "relative" }}>
+                    <Marker
+                      on={data.markers}
+                      id={data.iconGroups[i] ?? "Common icons"}
+                    />
+                    <Image src={icon} style={styles.iconImage} />
+                  </View>
                 ))}
               </View>
             ) : null}
 
-            <View style={styles.descBlock}>
-              <Text style={styles.descLabel}>Product Description</Text>
-              <Text style={styles.descText}>{data.product.description}</Text>
-            </View>
+            {data.product.description ? (
+              <View style={[styles.descBlock, { position: "relative" }]}>
+                <Marker on={data.markers} id="Description" />
+                <Text style={styles.descLabel}>Product Description</Text>
+                <Text style={styles.descText}>{data.product.description}</Text>
+              </View>
+            ) : null}
 
             <View>
               {data.specs.map((row) => (
-                <View key={row.label} style={styles.specRow}>
+                <View
+                  key={row.label}
+                  style={[styles.specRow, { position: "relative" }]}
+                >
+                  <Marker on={data.markers} id={row.label} />
                   <Text style={styles.specLabel}>{row.label}</Text>
                   <Text style={styles.specColon}>:</Text>
                   <Text style={styles.specValue}>{row.value}</Text>
@@ -378,7 +429,11 @@ export function DatasheetDocument({ data }: { data: DatasheetData }) {
             </View>
 
             {data.photometricImage ? (
-              <View style={styles.photometricBlock} wrap={false}>
+              <View
+                style={[styles.photometricBlock, { position: "relative" }]}
+                wrap={false}
+              >
+                <Marker on={data.markers} id="Photometric" />
                 <Text style={styles.photometricHeading}>Photometric</Text>
                 <Image
                   src={data.photometricImage}
@@ -391,9 +446,27 @@ export function DatasheetDocument({ data }: { data: DatasheetData }) {
           <ColumnDivider />
         </View>
 
-        <Text style={styles.footer} fixed>
-          {data.operatingNote}
-        </Text>
+        {data.operatingNote ? (
+          <View
+            style={{
+              position: "absolute",
+              bottom: 22,
+              left: "20%",
+              right: "20%",
+            }}
+            fixed
+          >
+            <Marker on={data.markers} id="Footer note" />
+            <Text
+              style={[
+                styles.footer,
+                { position: "relative", bottom: 0, left: 0, right: 0 },
+              ]}
+            >
+              {data.operatingNote}
+            </Text>
+          </View>
+        ) : null}
       </Page>
     </Document>
   );
