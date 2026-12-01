@@ -46,11 +46,13 @@ import { Textarea } from "@/components/ui/textarea";
 import AdminItemContainer from "../common/AdminItemContainer";
 import ProductExport from "./ProductExport";
 import ProductImport from "./ProductImport";
+import DatasheetSettings from "./DatasheetSettings";
 import TooltipPreview from "../../client/product-details/sections/ProductConfiguration/ToolTip";
 import {
   Database,
   Download,
   FileDown,
+  FileText,
   FileUp,
   FolderTree,
   Home,
@@ -119,6 +121,7 @@ type TabKey = (typeof TABS)[number]["key"];
 const COMMON_DATA_SUB_TABS = [
   { key: "product", label: "Specs", icon: ListChecks },
   { key: "icons", label: "Icons", icon: Shapes },
+  { key: "datasheet", label: "Datasheet", icon: FileText },
 ] as const;
 type CommonDataSubTabKey = (typeof COMMON_DATA_SUB_TABS)[number]["key"];
 
@@ -151,7 +154,6 @@ type ConfigOption = {
   label: string;
   code: string;
   swatchColor?: string;
-  efficacyOffset?: number;
   tooltip: {
     label: string;
     meta?: string;
@@ -805,11 +807,20 @@ export default function ProductsMainPage() {
               {categories.length === 0 ? (
                 <EmptyState>No categories added yet.</EmptyState>
               ) : (
-                <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+                <div className="flex flex-col gap-3">
                   {categories.map((cat, index) => (
                     <div
                       key={cat._id}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-secondary/60 bg-white px-4 py-3 transition-shadow hover:border-secondary hover:shadow-[0_6px_16px_-10px_rgba(10,10,10,0.25)]"
+                      role="link"
+                      tabIndex={0}
+                      onClick={() =>
+                        router.push(`/4dm1n-br1ght0n/products/${cat.slug}`)
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter")
+                          router.push(`/4dm1n-br1ght0n/products/${cat.slug}`);
+                      }}
+                      className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-secondary/60 bg-white px-4 py-3 transition-shadow hover:border-secondary hover:shadow-[0_6px_16px_-10px_rgba(10,10,10,0.25)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
                     >
                       <div className="flex min-w-0 items-center gap-4">
                         <AdminRowNumber value={index + 1} />
@@ -817,6 +828,7 @@ export default function ProductsMainPage() {
                           {cat.title}
                         </span>
                       </div>
+                      <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                       <RowActions
                         onEdit={() => setCategoryDialog(cat)}
                         onDelete={() =>
@@ -827,6 +839,7 @@ export default function ProductsMainPage() {
                           })
                         }
                       />
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -853,6 +866,7 @@ export default function ProductsMainPage() {
                   <EmptyState>No config categories added yet.</EmptyState>
                 ) : (
                   <DndContext
+                    id="dnd-config-categories"
                     sensors={dndSensors}
                     collisionDetection={closestCenter}
                     onDragEnd={handleConfigCategoryDragEnd}
@@ -914,6 +928,7 @@ export default function ProductsMainPage() {
                     <EmptyState>No options added yet.</EmptyState>
                   ) : (
                     <DndContext
+                      id="dnd-config-options"
                       sensors={dndSensors}
                       collisionDetection={closestCenter}
                       onDragEnd={handleConfigOptionDragEnd}
@@ -956,7 +971,12 @@ export default function ProductsMainPage() {
                 size="sm"
                 tabs={COMMON_DATA_SUB_TABS.map((tab) => ({
                   ...tab,
-                  count: tab.key === "product" ? specs.length : icons.length,
+                  count:
+                    tab.key === "product"
+                      ? specs.length
+                      : tab.key === "icons"
+                        ? icons.length
+                        : undefined,
                 }))}
                 active={activeCommonDataSubTab}
                 onChange={setActiveCommonDataSubTab}
@@ -977,6 +997,7 @@ export default function ProductsMainPage() {
                     <EmptyState>No specs added yet.</EmptyState>
                   ) : (
                     <DndContext
+                      id="dnd-specs"
                       sensors={dndSensors}
                       collisionDetection={closestCenter}
                       onDragEnd={handleSpecDragEnd}
@@ -1007,6 +1028,8 @@ export default function ProductsMainPage() {
                 </AdminSectionCard>
               )}
 
+              {activeCommonDataSubTab === "datasheet" && <DatasheetSettings />}
+
               {activeCommonDataSubTab === "icons" && (
                 <AdminSectionCard
                   title="Icons"
@@ -1021,7 +1044,7 @@ export default function ProductsMainPage() {
                   {icons.length === 0 ? (
                     <EmptyState>No icons added yet.</EmptyState>
                   ) : (
-                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                       {icons.map((icon) => (
                         <div
                           key={icon._id}
@@ -1818,7 +1841,6 @@ function ConfigOptionFormDialog({
     sizeWidth: string;
     sizeHeight: string;
     beamAngle: string;
-    efficacyOffset: string;
   };
 
   const { register, control, handleSubmit, watch, setValue } =
@@ -1836,7 +1858,6 @@ function ConfigOptionFormDialog({
         sizeHeight:
           initial?.tooltip?.preview?.sizeBox?.height?.toString() ?? "",
         beamAngle: initial?.tooltip?.preview?.beamAngle?.toString() ?? "",
-        efficacyOffset: initial?.efficacyOffset?.toString() ?? "",
       },
     });
   const [isSaving, setIsSaving] = useState(false);
@@ -1871,11 +1892,6 @@ function ConfigOptionFormDialog({
         label: data.label,
         code: data.code,
         swatchColor: data.swatchColor || undefined,
-        efficacyOffset:
-          data.efficacyOffset.trim() === "" ||
-          Number.isNaN(Number(data.efficacyOffset))
-            ? null
-            : Number(data.efficacyOffset),
         tooltip: {
           label: data.tooltipLabel,
           meta: data.tooltipMeta || undefined,
@@ -1996,15 +2012,6 @@ function ConfigOptionFormDialog({
             <Input
               {...register("tooltipMeta")}
               placeholder="Optional subtitle"
-            />
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <Label className="font-bold">lm/W Offset</Label>
-            <Input
-              {...register("efficacyOffset")}
-              inputMode="decimal"
-              placeholder="e.g. 5 for 4000K, -10 for CRI 90 (empty if none)"
             />
           </div>
 
