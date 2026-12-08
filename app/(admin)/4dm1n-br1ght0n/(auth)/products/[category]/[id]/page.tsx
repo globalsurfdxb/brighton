@@ -72,6 +72,7 @@ import { ImageUploader } from "@/components/ui/image-uploader";
 import { MultiImageUploader } from "@/components/ui/multi-image-uploader";
 import { DOCUMENT_ACCEPT, FileUploader } from "@/components/ui/file-uploader";
 import AdminItemContainer from "@/app/components/admin/common/AdminItemContainer";
+import { mergeParameterOrder } from "@/lib/utils/parameterOrder";
 import { slugify } from "@/lib/utils/slugify";
 
 type ConfigCategory = {
@@ -136,7 +137,12 @@ type ProductForm = {
       defaultOption: string;
       inCode: boolean;
     }[];
-    commonConfigurations: { category: string; enabled: boolean; inCode?: boolean }[];
+    commonConfigurations: {
+      category: string;
+      enabled: boolean;
+      inCode?: boolean;
+      position?: number;
+    }[];
   };
   thirdSection: {
     title: string;
@@ -580,6 +586,7 @@ export default function ProductDetailPage() {
           ).map((c: any) => ({
             category: c.category?._id ?? c.category,
             enabled: c.enabled,
+            ...(typeof c.position === "number" ? { position: c.position } : {}),
           })),
         },
         thirdSection: {
@@ -659,6 +666,16 @@ export default function ProductDetailPage() {
   const onSubmit = async (formData: ProductForm) => {
     setIsSaving(true);
     try {
+      const savedPositions = new Map<string, number>();
+      orderedParams
+        .filter(
+          (o) =>
+            o.kind === "common" ||
+            !!formData.secondSection.configurations[o.index]?.category,
+        )
+        .forEach((o, position) => {
+          if (o.kind === "common") savedPositions.set(o.item.id, position);
+        });
       const lumenKeys = formData.lumens.keys;
       const payload = {
         ...formData,
@@ -696,10 +713,12 @@ export default function ProductDetailPage() {
               const found = formData.secondSection.commonConfigurations.find(
                 (c) => c.category === cc._id,
               );
+              const position = savedPositions.get(cc._id) ?? found?.position;
               return {
                 category: cc._id,
                 enabled: found ? found.enabled : true,
                 ...(typeof found?.inCode === "boolean" ? { inCode: found.inCode } : {}),
+                ...(typeof position === "number" ? { position } : {}),
               };
             }),
         },
@@ -771,30 +790,51 @@ export default function ProductDetailPage() {
   const commonConfigCategories = configCategories.filter((cc) => cc.isCommon);
   const optionById = (categoryId: string, optionId: string) =>
     optionsByCategory[categoryId]?.find((o) => o._id === optionId);
-  const lumenParams: LumenParam[] = [
-    ...(watch("secondSection.configurations") ?? [])
-      .filter((c) => c?.category)
-      .map((c) => ({
+  const watchedConfigurations = watch("secondSection.configurations");
+  const watchedCommonConfigurations = watch(
+    "secondSection.commonConfigurations",
+  );
+  const enabledCommons = commonConfigCategories
+    .map((cc) => {
+      const entry = watchedCommonConfigurations?.find(
+        (c) => c.category === cc._id,
+      );
+      return {
+        id: cc._id,
+        title: cc.title,
+        enabled: entry ? entry.enabled : true,
+        inCode: entry?.inCode ?? cc.inCode ?? true,
+        position: entry?.position,
+      };
+    })
+    .filter((c) => c.enabled);
+  const orderedParams = mergeParameterOrder(
+    configArray.fields,
+    enabledCommons,
+    (c) => c.position,
+  );
+  const lumenParams: LumenParam[] = orderedParams.flatMap((o): LumenParam[] => {
+    if (o.kind === "common")
+      return [
+        {
+          id: o.item.id,
+          title: o.item.title,
+          options: optionsByCategory[o.item.id] ?? [],
+        },
+      ];
+    const c = watchedConfigurations?.[o.index];
+    if (!c?.category) return [];
+    return [
+      {
         id: c.category,
         title:
           configCategories.find((cc) => cc._id === c.category)?.title ?? "",
         options: (c.options ?? [])
           .map((id) => optionById(c.category, id))
           .filter((o): o is ConfigOption => !!o),
-      })),
-    ...commonConfigCategories
-      .filter((cc) => {
-        const entry = watch("secondSection.commonConfigurations")?.find(
-          (c) => c.category === cc._id,
-        );
-        return entry ? entry.enabled : true;
-      })
-      .map((cc) => ({
-        id: cc._id,
-        title: cc.title,
-        options: optionsByCategory[cc._id] ?? [],
-      })),
-  ];
+      },
+    ];
+  });
   const wattageParamId = configCategories.find(
     (cc) => slugify(cc.title) === "wattage",
   )?._id;
@@ -921,34 +961,63 @@ export default function ProductDetailPage() {
   const commonIcons = allIcons.filter((i) => i.isCommon);
   const nonCommonIcons = allIcons.filter((i) => !i.isCommon);
 
-  const watchedConfigurations = watch("secondSection.configurations");
-  const slotLabels: string[] = [];
   let slotCount = 0;
   let hasSizeSuffix = false;
-  (watchedConfigurations ?? []).forEach((c, idx) => {
+  const orderedSlots = orderedParams.map((o) => {
     const title =
-      configCategories.find((cc) => cc._id === c?.category)?.title ?? "";
-    if (c?.inCode === false) slotLabels[idx] = "";
-    else if (slugify(title) === "size") {
-      slotLabels[idx] = "/size";
+      o.kind === "common"
+        ? o.item.title
+        : (configCategories.find(
+            (cc) => cc._id === watchedConfigurations?.[o.index]?.category,
+          )?.title ?? "");
+    const inCode =
+      o.kind === "common"
+        ? o.item.inCode
+        : watchedConfigurations?.[o.index]?.inCode !== false;
+    if (!inCode) return "";
+    if (slugify(title) === "size") {
       hasSizeSuffix = true;
-    } else slotLabels[idx] = `X${++slotCount}`;
+      return "/size";
+    }
+    return `X${++slotCount}`;
   });
-  const commonCodeSlots = configCategories
-    .filter((cc) => cc.isCommon)
-    .filter((cc) => {
-      const entry = watch("secondSection.commonConfigurations")?.find(
-        (c) => c.category === cc._id,
-      );
-      return (entry ? entry.enabled : true) && (entry?.inCode ?? cc.inCode ?? true);
-    })
-    .map(() => `X${++slotCount}`);
+  const slotLabels: string[] = [];
+  orderedParams.forEach((o, k) => {
+    if (o.kind === "family") slotLabels[o.index] = orderedSlots[k];
+  });
   const codeTemplate =
     [
       `BR-${watch("productCode") || "XXX"}`,
-      ...slotLabels.filter((s) => s.startsWith("X")),
-      ...commonCodeSlots,
+      ...orderedSlots.filter((s) => s.startsWith("X")),
     ].join("-") + (hasSizeSuffix ? "/size" : "");
+  const moveOrderedParam = (from: number, to: number) => {
+    const next = [...orderedParams];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    if (moved.kind === "family") {
+      const familyTo = next
+        .slice(0, to)
+        .filter((o) => o.kind === "family").length;
+      configArray.move(moved.index, familyTo);
+    }
+    const positions = new Map<string, number>();
+    next.forEach((o, k) => {
+      if (o.kind === "common") positions.set(o.item.id, k);
+    });
+    const current = getValues("secondSection.commonConfigurations") ?? [];
+    const updated = current.map((c) =>
+      positions.has(c.category)
+        ? { ...c, position: positions.get(c.category) }
+        : c,
+    );
+    positions.forEach((position, category) => {
+      if (!updated.some((c) => c.category === category))
+        updated.push({ category, enabled: true, position });
+    });
+    setValue("secondSection.commonConfigurations", updated, {
+      shouldDirty: true,
+    });
+  };
   const watchedCommonSpecs = watch("specs.common");
   const watchedCommonIcons = watch("datasheet.icons.common");
   const watchedPhotometrics = watch("photometrics");
@@ -956,9 +1025,6 @@ export default function ProductDetailPage() {
     (p) => p.image,
   );
   const watchedSpecificIcons = watch("datasheet.icons.specific");
-  const watchedCommonConfigurations = watch(
-    "secondSection.commonConfigurations",
-  );
 
   const toggleCommonSpec = (specId: string, enabled: boolean) => {
     const current = getValues("specs.common") ?? [];
@@ -1544,14 +1610,14 @@ export default function ProductDetailPage() {
 
             <FieldGroup
               title="Parameters"
-              hint="Use Order to set the sequence. The order sets the code slots X1, X2 … on the product page. A closed eye keeps a parameter out of the code but in the description and datasheet."
+              hint="Use Order to set the sequence of parameters and common configurations. The order sets the code slots X1, X2 … on the product page and datasheet. A closed eye keeps a parameter out of the code but in the description and datasheet."
               actions={
                 <div className="flex items-center gap-2">
                 <AdminButton
                   variant="outline"
                   icon={ListOrdered}
                   onClick={() => setOrderOpen(true)}
-                  disabled={configArray.fields.length < 2}
+                  disabled={orderedParams.length < 2}
                 >
                   Order
                 </AdminButton>
@@ -1577,39 +1643,53 @@ export default function ProductDetailPage() {
                   <DialogHeader>
                     <DialogTitle>Parameter order</DialogTitle>
                     <DialogDescription>
-                      Move parameters up or down, or drag a row. The order sets
-                      the code slots X1, X2 …
+                      Move parameters and common configurations up or down, or
+                      drag a row. The order sets the code slots X1, X2 … and the
+                      sequence on the product page and datasheet.
                     </DialogDescription>
                   </DialogHeader>
                   <SortableList
-                    ids={configArray.fields.map((f) => f.id)}
-                    onMove={configArray.move}
+                    ids={orderedParams.map((o) =>
+                      o.kind === "family" ? o.item.id : `common:${o.item.id}`,
+                    )}
+                    onMove={moveOrderedParam}
                     className="flex flex-col gap-2"
                   >
-                    {configArray.fields.map((field, i) => {
-                      const c = watchedConfigurations?.[i];
+                    {orderedParams.map((o, i) => {
+                      const sortId =
+                        o.kind === "family" ? o.item.id : `common:${o.item.id}`;
                       const title =
-                        configCategories.find((cc) => cc._id === c?.category)
-                          ?.title || "Untitled parameter";
-                      const last = i === configArray.fields.length - 1;
+                        o.kind === "common"
+                          ? o.item.title
+                          : configCategories.find(
+                              (cc) =>
+                                cc._id ===
+                                watchedConfigurations?.[o.index]?.category,
+                            )?.title || "Untitled parameter";
+                      const last = i === orderedParams.length - 1;
                       return (
                         <SortableCard
-                          key={field.id}
-                          id={field.id}
+                          key={sortId}
+                          id={sortId}
                           className="flex items-center gap-2 rounded-lg border border-secondary/60 bg-white px-2 py-1.5"
                         >
                           {(handle) => (
                             <>
                               {handle}
                               <span className="w-12 shrink-0 text-center font-mono text-xs text-description-color">
-                                {slotLabels[i] || "—"}
+                                {orderedSlots[i] || "—"}
                               </span>
                               <span className="flex-1 truncate text-sm">
                                 {title}
                               </span>
+                              {o.kind === "common" && (
+                                <span className="shrink-0 rounded-md border border-secondary/60 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-description-color">
+                                  Common
+                                </span>
+                              )}
                               <button
                                 type="button"
-                                onClick={() => configArray.move(i, i - 1)}
+                                onClick={() => moveOrderedParam(i, i - 1)}
                                 disabled={i === 0}
                                 aria-label={`Move ${title} up`}
                                 className="flex h-8 w-8 items-center justify-center rounded-md text-description-color hover:bg-secondary/20 hover:text-primary disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
@@ -1618,7 +1698,7 @@ export default function ProductDetailPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => configArray.move(i, i + 1)}
+                                onClick={() => moveOrderedParam(i, i + 1)}
                                 disabled={last}
                                 aria-label={`Move ${title} down`}
                                 className="flex h-8 w-8 items-center justify-center rounded-md text-description-color hover:bg-secondary/20 hover:text-primary disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
@@ -1650,8 +1730,8 @@ export default function ProductDetailPage() {
                   {codeTemplate}
                 </span>
                 <span className="text-xs text-description-color">
-                  Parameters with the eye open fill slots X1, X2 … in order,
-                  followed by common parameters with the eye open. Closed-eye
+                  Parameters and common configurations with the eye open fill
+                  slots X1, X2 … in the sequence set under Order. Closed-eye
                   parameters stay selectable and appear in the description and
                   datasheet, but not in the code. Size is printed as a suffix
                   (/O1, /H400).
