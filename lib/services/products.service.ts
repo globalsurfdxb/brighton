@@ -16,6 +16,7 @@ import {
   GetProductResult,
 } from "@/app/types/product";
 import { slugify } from "@/lib/utils/slugify";
+import { mergeParameterOrder } from "@/lib/utils/parameterOrder";
 import { getDatasheetText } from "@/lib/services/datasheetSettings.service";
 
 function serialize<T>(doc: unknown): T {
@@ -80,6 +81,7 @@ async function mergeCommonConfigurations(
         category: unknown;
         enabled: boolean;
         inCode?: boolean;
+        position?: number;
       }[];
     };
   },
@@ -99,7 +101,7 @@ async function mergeCommonConfigurations(
     }),
   );
 
-  const commonEntries: ProductConfiguration[] = enabled.map((category, i) => {
+  const commonEntries = enabled.map((category, i) => {
     const categoryOptions = options.filter(
       (o) =>
         (typeof o.category === "string" ? o.category : o.category._id) ===
@@ -112,7 +114,11 @@ async function mergeCommonConfigurations(
     };
   });
 
-  return [...product.secondSection.configurations, ...commonEntries];
+  return mergeParameterOrder(
+    product.secondSection.configurations,
+    commonEntries,
+    (c) => entries[commonEntries.indexOf(c)].position,
+  ).map((o) => o.item as ProductConfiguration);
 }
 
 export async function getProductBySlug(
