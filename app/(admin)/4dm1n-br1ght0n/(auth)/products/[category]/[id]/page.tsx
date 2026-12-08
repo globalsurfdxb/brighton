@@ -586,6 +586,7 @@ export default function ProductDetailPage() {
           ).map((c: any) => ({
             category: c.category?._id ?? c.category,
             enabled: c.enabled,
+            ...(typeof c.inCode === "boolean" ? { inCode: c.inCode } : {}),
             ...(typeof c.position === "number" ? { position: c.position } : {}),
           })),
         },
