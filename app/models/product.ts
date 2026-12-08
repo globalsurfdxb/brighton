@@ -246,6 +246,7 @@ const productSchema = new mongoose.Schema({
           },
           enabled: { type: Boolean, default: true },
           inCode: { type: Boolean },
+          position: { type: Number },
         },
       ],
       default: [],

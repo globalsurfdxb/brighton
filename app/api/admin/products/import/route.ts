@@ -414,15 +414,18 @@ export async function POST(req: NextRequest) {
         },
         // common entries: null = all enabled, otherwise only the listed ones
         "secondSection.commonConfigurations": commonConfigs.map((c) => {
-          const inCode = (current?.secondSection?.commonConfigurations ?? []).find(
+          const existing = (current?.secondSection?.commonConfigurations ?? []).find(
             (e: any) => String(e.category) === String(c._id),
-          )?.inCode;
+          );
+          const inCode = existing?.inCode;
+          const position = existing?.position;
           return {
             category: c._id,
             enabled:
               p.commonConfigurations === null ||
               p.commonConfigurations.some((t) => norm(t) === norm(c.title)),
             ...(typeof inCode === "boolean" ? { inCode } : {}),
+            ...(typeof position === "number" ? { position } : {}),
           };
         }),
         "datasheet.icons.common": commonIcons.map((i) => ({
