@@ -15,6 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import SettingsSection from "./SettingsSection";
+import PasswordInput from "./PasswordInput";
 import AdminButton from "@/app/components/admin/common/AdminButton";
 import {
   Dialog,
@@ -164,6 +165,10 @@ export default function FileCleanupSettings() {
   const [job, setJob] = useState<Job | null>(null);
   const [toggling, setToggling] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
+  const [confirming, setConfirming] = useState(false);
   const [openEntry, setOpenEntry] = useState<string | null>(null);
   const driving = useRef(false);
   const mounted = useRef(true);
@@ -249,15 +254,41 @@ export default function FileCleanupSettings() {
     }
   };
 
-  const remove = async () => {
-    if (!job) return;
-    setConfirmOpen(false);
+  const openConfirm = (open: boolean) => {
+    setConfirmOpen(open);
+    if (!open) {
+      setPassword("");
+      setPasswordError("");
+      setPasswordVisible(false);
+    }
+  };
+
+  const remove = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!job || confirming) return;
+    if (!password) {
+      setPasswordError("Enter the admin password");
+      return;
+    }
+    setConfirming(true);
     try {
-      const { job: started }: { job: Job } = await request("POST", { action: "delete", jobId: job.id });
+      const { job: started }: { job: Job } = await request("POST", {
+        action: "delete",
+        jobId: job.id,
+        password,
+      });
+      openConfirm(false);
       setJob(started);
       drive(started.id);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Deleting could not start");
+      const message = error instanceof Error ? error.message : "Deleting could not start";
+      if (message === "Password is incorrect") setPasswordError(message);
+      else {
+        openConfirm(false);
+        toast.error(message);
+      }
+    } finally {
+      setConfirming(false);
     }
   };
 
@@ -481,36 +512,63 @@ export default function FileCleanupSettings() {
         )}
       </div>
 
-      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+      <Dialog open={confirmOpen} onOpenChange={(open) => !confirming && openConfirm(open)}>
         <DialogContent className="max-w-[420px] gap-0 overflow-hidden rounded-2xl p-0">
-          <div className="flex flex-col items-center px-7 pb-6 pt-8 text-center">
-            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-red-50 text-red-600 ring-8 ring-red-50/50">
-              <Trash2 className="h-6 w-6" strokeWidth={1.75} />
-            </span>
-            <DialogTitle className="mt-5 text-[19px]">
-              Delete {unused.length} unused file{unused.length === 1 ? "" : "s"}?
-            </DialogTitle>
-            <DialogDescription className="mt-2.5 max-w-[34ch] leading-relaxed">
-              {formatBytes(result?.unusedBytes)} will be removed from storage. This cannot be undone.
-            </DialogDescription>
-          </div>
-          <div className="grid grid-cols-2 gap-3 border-t border-secondary/50 bg-cream-background/50 px-6 py-4">
-            <button
-              type="button"
-              autoFocus
-              onClick={() => setConfirmOpen(false)}
-              className="h-11 cursor-pointer rounded-full border border-secondary/70 bg-white text-sm font-medium text-primary transition-colors hover:border-primary/40"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={remove}
-              className="h-11 cursor-pointer rounded-full bg-red-600 text-sm font-medium text-white transition-colors hover:bg-red-700"
-            >
-              Delete files
-            </button>
-          </div>
+          <form onSubmit={remove} noValidate>
+            <div className="flex flex-col items-center px-7 pb-6 pt-8 text-center">
+              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-red-50 text-red-600 ring-8 ring-red-50/50">
+                <Trash2 className="h-6 w-6" strokeWidth={1.75} />
+              </span>
+              <DialogTitle className="mt-5 text-[19px]">
+                Delete {unused.length} unused file{unused.length === 1 ? "" : "s"}?
+              </DialogTitle>
+              <DialogDescription className="mt-2.5 max-w-[34ch] leading-relaxed">
+                {formatBytes(result?.unusedBytes)} will be removed from storage. This cannot be undone.
+              </DialogDescription>
+              <div className="mt-6 flex w-full flex-col gap-2 text-left">
+                <label htmlFor="cleanup-password" className="text-[13px] font-medium text-description-color">
+                  Admin password
+                </label>
+                <PasswordInput
+                  id="cleanup-password"
+                  autoFocus
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                    if (passwordError) setPasswordError("");
+                  }}
+                  visible={passwordVisible}
+                  onToggle={() => setPasswordVisible((v) => !v)}
+                  invalid={!!passwordError}
+                  disabled={confirming}
+                />
+                {passwordError && (
+                  <p role="alert" className="text-[12.5px] text-red-600">
+                    {passwordError}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3 border-t border-secondary/50 bg-cream-background/50 px-6 py-4">
+              <button
+                type="button"
+                onClick={() => openConfirm(false)}
+                disabled={confirming}
+                className="h-11 cursor-pointer rounded-full border border-secondary/70 bg-white text-sm font-medium text-primary transition-colors hover:border-primary/40 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={confirming || !password}
+                className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-full bg-red-600 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {confirming && <Loader2 className="h-4 w-4 animate-spin" />}
+                {confirming ? "Checking…" : "Delete files"}
+              </button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
     </SettingsSection>
