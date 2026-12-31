@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import connectDB from "@/lib/mongodb";
 import { verifyAdmin } from "@/lib/verifyAdmin";
 import { sweepOrphanBlobs } from "@/lib/blob/sweepOrphanBlobs";
+import { isAutoDeleteOn, recordHistory } from "@/lib/blob/fileCleanup";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -36,6 +37,7 @@ async function run(request: NextRequest, dryRun: boolean) {
     return Number.isFinite(n) && n >= 0 ? n : undefined;
   };
 
+  const started = Date.now();
   try {
     const conn = await connectDB();
     const report = await sweepOrphanBlobs(conn, {
@@ -43,23 +45,50 @@ async function run(request: NextRequest, dryRun: boolean) {
       graceHours: num("graceHours"),
       maxDeletions: num("maxDeletions"),
     });
+    if (!dryRun) {
+      await recordHistory({
+        kind: "auto",
+        status: report.reason === "another sweep is already running" ? "skipped" : "completed",
+        message: report.done ? undefined : report.reason,
+        durationMs: Date.now() - started,
+        files: report.blobsScanned,
+        unused: report.orphansFound,
+        deleted: report.deleted.length,
+        failed: report.errors.length,
+        names: report.deleted.slice(0, 100),
+      });
+    }
     return NextResponse.json(report, { status: 200 });
   } catch (error) {
     console.error("[blob-gc] failed", error);
+    if (!dryRun) {
+      await recordHistory({ kind: "auto", status: "failed", message: "The automatic cleanup could not run" });
+    }
     return NextResponse.json({ message: "Sweep failed" }, { status: 500 });
   }
 }
 
 export const GET = (request: NextRequest) => run(request, true);
-// Deleting is disabled unless BLOB_GC_ENABLED=true. The storage container may be
-// shared with other projects, and a sweep only sees this project's database, so
-// it would delete their files as "orphans".
-export const POST = (request: NextRequest) => {
-  if (process.env.BLOB_GC_ENABLED !== "true") {
-    return NextResponse.json(
-      { message: "Blob GC deletion is disabled" },
-      { status: 403 },
-    );
+export const POST = async (request: NextRequest) => {
+  if (!(await authorize(request))) {
+    return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+  }
+  if (!(await isAutoDeleteOn())) {
+    await recordHistory({
+      kind: "auto",
+      status: "skipped",
+      message: "Automatic delete is off",
+    });
+    return NextResponse.json({
+      dryRun: false,
+      done: true,
+      reason: "automatic delete is off",
+      blobsScanned: 0,
+      referencedUrls: 0,
+      orphansFound: 0,
+      deleted: [],
+      errors: [],
+    });
   }
   return run(request, false);
 };
