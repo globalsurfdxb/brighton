@@ -313,19 +313,13 @@ function FieldGroup({
 }
 
 /** Keep a thumb/hover slot in the gallery exactly when its checkbox is ticked. */
-function withGallerySlots(
-  images: GalleryImage[],
-  showThumb: boolean,
-  showHover: boolean,
-): GalleryImage[] {
-  const show = { thumb: showThumb, hover: showHover };
-  const kept = images.filter((img) => !img.source || show[img.source]);
+function withGallerySlots(images: GalleryImage[]): GalleryImage[] {
   const missing = (["thumb", "hover"] as const).filter(
-    (source) => show[source] && !kept.some((img) => img.source === source),
+    (source) => !images.some((img) => img.source === source),
   );
   return [
     ...missing.map((source) => ({ image: "", imageAlt: "", source })),
-    ...kept,
+    ...images,
   ];
 }
 
@@ -471,16 +465,6 @@ export default function ProductDetailPage() {
   const datasheetUsesThumb = !!thumbImage && datasheetImage === thumbImage;
   const previousThumb = useRef(thumbImage);
   useEffect(() => {
-    const current = getValues("images");
-    const next = withGallerySlots(
-      current,
-      showThumbInGallery,
-      showHoverInGallery,
-    );
-    if (next.length !== current.length) imagesArray.replace(next);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showThumbInGallery, showHoverInGallery]);
-  useEffect(() => {
     const before = previousThumb.current;
     previousThumb.current = thumbImage;
     if (before && before !== thumbImage && getValues("datasheet.image") === before) {
@@ -576,8 +560,6 @@ export default function ProductDetailPage() {
                   ...(img.source ? { source: img.source } : {}),
                 },
           ),
-          data.showThumbInGallery ?? true,
-          data.showHoverInGallery ?? true,
         ),
         photometrics: data.photometrics ?? [],
         secondSection: {
@@ -1031,6 +1013,28 @@ export default function ProductDetailPage() {
   const watchedCommonSpecs = watch("specs.common");
   const watchedCommonIcons = watch("datasheet.icons.common");
   const watchedPhotometrics = watch("photometrics");
+  const watchedImages = watch("images");
+  const galleryPositions = (() => {
+    const seen = new Set<string>();
+    const positions = new Map<string, number>();
+    imagesArray.fields.forEach((field, i) => {
+      const src = field.source
+        ? field.source === "thumb"
+          ? showThumbInGallery !== false && thumbImage
+          : showHoverInGallery !== false && hoverImage
+        : watchedImages?.[i]?.image;
+      if (!src || seen.has(src)) return;
+      seen.add(src);
+      positions.set(field.id, seen.size);
+    });
+    return positions;
+  })();
+  const galleryCards = imagesArray.fields
+    .map((field, i) => ({ field, i }))
+    .filter(
+      ({ field }) =>
+        !field.source || (field.source === "thumb" ? thumbImage : hoverImage),
+    );
   const datasheetPhotometricOptions = (watchedPhotometrics ?? []).filter(
     (p) => p.image,
   );
@@ -1188,21 +1192,6 @@ export default function ProductDetailPage() {
                   {...register("thumbImageAlt")}
                   placeholder="Thumb Image Alt"
                 />
-                <div className="flex items-center gap-2">
-                  <Controller
-                    name="showThumbInGallery"
-                    control={control}
-                    render={({ field }) => (
-                      <input
-                        type="checkbox"
-                        className="size-4"
-                        checked={field.value}
-                        onChange={(e) => field.onChange(e.target.checked)}
-                      />
-                    )}
-                  />
-                  <Label className="text-trim">Show in product images</Label>
-                </div>
               </div>
               <div className="flex flex-col gap-2">
                 <Label className="font-bold">Hover Image</Label>
@@ -1220,21 +1209,6 @@ export default function ProductDetailPage() {
                   {...register("hoverImageAlt")}
                   placeholder="Hover Image Alt"
                 />
-                <div className="flex items-center gap-2">
-                  <Controller
-                    name="showHoverInGallery"
-                    control={control}
-                    render={({ field }) => (
-                      <input
-                        type="checkbox"
-                        className="size-4"
-                        checked={field.value}
-                        onChange={(e) => field.onChange(e.target.checked)}
-                      />
-                    )}
-                  />
-                  <Label className="text-trim">Show in product images</Label>
-                </div>
               </div>
             </div>
             </FieldGroup>
@@ -1363,7 +1337,7 @@ export default function ProductDetailPage() {
 
             <FieldGroup
               title="Images"
-              hint="Product gallery. Drag to reorder."
+              hint="Product gallery in website order. Numbers show the position; drag to reorder."
               actions={
                 <button
                   type="button"
@@ -1383,83 +1357,124 @@ export default function ProductDetailPage() {
                 }
               />
               <SortableList
-                ids={imagesArray.fields.map((f) => f.id)}
-                onMove={imagesArray.move}
-                className="grid grid-cols-4 gap-4"
+                ids={galleryCards.map(({ field }) => field.id)}
+                onMove={(from, to) =>
+                  imagesArray.move(galleryCards[from].i, galleryCards[to].i)
+                }
+                className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4"
               >
-                {imagesArray.fields.map((field, i) =>
-                  field.source ? (
+                {galleryCards.map(({ field, i }) => {
+                  const slot = field.source;
+                  const shown = slot
+                    ? slot === "thumb"
+                      ? showThumbInGallery !== false
+                      : showHoverInGallery !== false
+                    : true;
+                  const src = slot
+                    ? slot === "thumb"
+                      ? thumbImage
+                      : hoverImage
+                    : watchedImages?.[i]?.image;
+                  const position = galleryPositions.get(field.id) ?? 0;
+                  return (
                     <SortableCard
                       key={field.id}
                       id={field.id}
-                      className="flex flex-col gap-2 p-2 rounded-lg border border-dashed border-secondary/60 bg-secondary/5"
+                      className="group/card flex flex-col overflow-hidden rounded-xl border border-secondary/20 bg-white shadow-sm transition-shadow hover:shadow-md"
                     >
                       {(handle) => (
                         <>
-                          <div className="flex items-center gap-2">
-                            {handle}
-                            <span className="text-sm font-bold">
-                              {field.source === "thumb"
-                                ? "Thumb Image"
-                                : "Hover Image"}
-                            </span>
+                          <div className="relative aspect-square w-full bg-secondary/5">
+                            {src ? (
+                              <Image
+                                src={src}
+                                alt={slot ? "" : watchedImages?.[i]?.imageAlt || ""}
+                                fill
+                                sizes="(min-width: 1280px) 20vw, (min-width: 768px) 30vw, 45vw"
+                                className={`object-cover transition-opacity ${shown ? "" : "opacity-40 grayscale"}`}
+                              />
+                            ) : (
+                              <div className="absolute inset-0 overflow-auto p-2 pt-12">
+                                <Controller
+                                  name={`images.${i}.image`}
+                                  control={control}
+                                  render={({ field: image }) => (
+                                    <ImageUploader
+                                      value={image.value}
+                                      onChange={image.onChange}
+                                    />
+                                  )}
+                                />
+                              </div>
+                            )}
+                            <div className="absolute inset-x-2 top-2 flex items-start justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="rounded-md bg-white/90 shadow-sm backdrop-blur">
+                                  {handle}
+                                </span>
+                                {position ? (
+                                  <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-white/90 px-1.5 text-xs font-semibold shadow-sm backdrop-blur">
+                                    {position}
+                                  </span>
+                                ) : null}
+                                {slot ? (
+                                  <span className="rounded-full bg-black/75 px-2 py-0.5 text-xs font-medium text-white shadow-sm backdrop-blur">
+                                    {slot === "thumb" ? "Thumb image" : "Hover image"}
+                                  </span>
+                                ) : src && src === hoverImage ? (
+                                  <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-white shadow-sm">
+                                    Hover
+                                  </span>
+                                ) : null}
+                              </div>
+                              {slot ? null : (
+                                <button
+                                  type="button"
+                                  onClick={() => imagesArray.remove(i)}
+                                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white/90 text-red-500 shadow-sm backdrop-blur transition-all cursor-pointer hover:bg-red-500 hover:text-white md:opacity-0 md:group-hover/card:opacity-100 focus-visible:opacity-100"
+                                  aria-label="Remove image"
+                                  title="Remove image"
+                                >
+                                  <RiDeleteBinLine size={15} />
+                                </button>
+                              )}
+                            </div>
                           </div>
-                          <div className="relative aspect-square w-full overflow-hidden rounded-md bg-white">
-                            <Image
-                              src={
-                                (field.source === "thumb"
-                                  ? thumbImage
-                                  : hoverImage) ||
-                                "/assets/images/placeholder.png"
-                              }
-                              alt=""
-                              fill
-                              className="object-contain"
-                            />
-                          </div>
-                          <p className="text-xs text-description-color">
-                            Untick &quot;Show in product images&quot; above to
-                            remove.
-                          </p>
-                        </>
-                      )}
-                    </SortableCard>
-                  ) : (
-                    <SortableCard
-                      key={field.id}
-                      id={field.id}
-                      className="flex flex-col gap-2 p-2 rounded-lg border border-secondary/20"
-                    >
-                      {(handle) => (
-                        <>
-                          {handle}
-                          <Controller
-                            name={`images.${i}.image`}
-                            control={control}
-                            render={({ field }) => (
-                              <ImageUploader
-                                value={field.value}
-                                onChange={field.onChange}
+                          <div className="flex flex-col gap-1.5 p-3">
+                            {slot ? (
+                              <>
+                                <Controller
+                                  name={slot === "thumb" ? "showThumbInGallery" : "showHoverInGallery"}
+                                  control={control}
+                                  render={({ field: show }) => (
+                                    <label className="flex cursor-pointer items-center gap-2 text-sm">
+                                      <input
+                                        type="checkbox"
+                                        className="size-4"
+                                        checked={show.value !== false}
+                                        onChange={(e) => show.onChange(e.target.checked)}
+                                      />
+                                      Show in product images
+                                    </label>
+                                  )}
+                                />
+                                <p className="text-xs text-description-color">
+                                  Changed under Card Images
+                                </p>
+                              </>
+                            ) : (
+                              <Input
+                                {...register(`images.${i}.imageAlt`)}
+                                placeholder="Alt text"
+                                className="h-8 text-sm"
                               />
                             )}
-                          />
-                          <Input
-                            {...register(`images.${i}.imageAlt`)}
-                            placeholder="Image Alt"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => imagesArray.remove(i)}
-                            className="flex items-center justify-center gap-1 text-xs rounded-md py-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
-                          >
-                            <RiDeleteBinLine size={14} />
-                            Remove
-                          </button>
+                          </div>
                         </>
                       )}
                     </SortableCard>
-                  ),
-                )}
+                  );
+                })}
               </SortableList>
             </FieldGroup>
 
