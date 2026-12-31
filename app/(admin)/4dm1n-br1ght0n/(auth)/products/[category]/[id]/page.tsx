@@ -34,6 +34,8 @@ import {
   RiDraggable,
   RiEyeLine,
   RiEyeOffLine,
+  RiImageLine,
+  RiArrowDownSLine,
 } from "react-icons/ri";
 import Image from "next/image";
 import {
@@ -459,6 +461,7 @@ export default function ProductDetailPage() {
 
   const showThumbInGallery = watch("showThumbInGallery");
   const showHoverInGallery = watch("showHoverInGallery");
+  const [hoverPickerOpen, setHoverPickerOpen] = useState(false);
   const thumbImage = watch("thumbImage");
   const hoverImage = watch("hoverImage");
   const datasheetImage = watch("datasheet.image");
@@ -1014,6 +1017,9 @@ export default function ProductDetailPage() {
   const watchedCommonIcons = watch("datasheet.icons.common");
   const watchedPhotometrics = watch("photometrics");
   const watchedImages = watch("images");
+  const hoverChoices = (watchedImages ?? []).filter(
+    (img) => !img.source && img.image,
+  );
   const galleryPositions = (() => {
     const seen = new Set<string>();
     const positions = new Map<string, number>();
@@ -1205,6 +1211,77 @@ export default function ProductDetailPage() {
                     />
                   )}
                 />
+                {hoverChoices.length ? (
+                  <div className="overflow-hidden rounded-lg border border-secondary/20">
+                    <button
+                      type="button"
+                      onClick={() => setHoverPickerOpen((open) => !open)}
+                      aria-expanded={hoverPickerOpen}
+                      className="flex w-full items-center gap-2 bg-secondary/5 px-3 py-2 text-left text-sm cursor-pointer transition-colors hover:bg-secondary/10"
+                    >
+                      <RiImageLine size={16} className="shrink-0" />
+                      <span className="flex-1">
+                        {hoverPickerOpen
+                          ? "Hide Project Images"
+                          : "Choose from Project Images"}
+                      </span>
+                      <span className="text-xs text-description-color">
+                        {hoverChoices.length}
+                      </span>
+                      <RiArrowDownSLine
+                        size={18}
+                        className={`shrink-0 transition-transform ${hoverPickerOpen ? "rotate-180" : ""}`}
+                      />
+                    </button>
+                    {hoverPickerOpen ? (
+                      <div className="flex flex-col gap-3 p-3">
+                        <p className="text-xs text-description-color">
+                          Click an image to use it as the hover image. Tiles are
+                          cropped to the card shape, as on the website.
+                        </p>
+                        <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
+                          {hoverChoices.map((img, i) => {
+                            const selected = hoverImage === img.image;
+                            return (
+                              <button
+                                key={`${img.image}-${i}`}
+                                type="button"
+                                onClick={() => {
+                                  setValue("hoverImage", img.image, { shouldDirty: true });
+                                  if (!getValues("hoverImageAlt"))
+                                    setValue("hoverImageAlt", img.imageAlt ?? "", {
+                                      shouldDirty: true,
+                                    });
+                                  setHoverPickerOpen(false);
+                                }}
+                                aria-pressed={selected}
+                                aria-label={`Use ${img.imageAlt || `image ${i + 1}`} as hover image`}
+                                className={`group relative aspect-[4/5] overflow-hidden rounded-lg bg-secondary/5 cursor-pointer transition-all ${
+                                  selected
+                                    ? "ring-2 ring-primary ring-offset-2"
+                                    : "ring-1 ring-secondary/20 hover:-translate-y-0.5 hover:shadow-md hover:ring-secondary/50"
+                                }`}
+                              >
+                                <Image
+                                  src={img.image}
+                                  alt={img.imageAlt || ""}
+                                  fill
+                                  sizes="160px"
+                                  className="object-cover transition-transform duration-300 group-hover:scale-105"
+                                />
+                                {selected ? (
+                                  <span className="absolute right-1.5 top-1.5 flex size-6 items-center justify-center rounded-full bg-primary text-white shadow">
+                                    <RiCheckLine size={14} />
+                                  </span>
+                                ) : null}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
                 <Input
                   {...register("hoverImageAlt")}
                   placeholder="Hover Image Alt"
