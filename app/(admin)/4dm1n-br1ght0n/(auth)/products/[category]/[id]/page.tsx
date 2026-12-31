@@ -467,6 +467,9 @@ export default function ProductDetailPage() {
   const showHoverInGallery = watch("showHoverInGallery");
   const thumbImage = watch("thumbImage");
   const hoverImage = watch("hoverImage");
+  const datasheetImage = watch("datasheet.image");
+  const datasheetUsesThumb = !!thumbImage && datasheetImage === thumbImage;
+  const previousThumb = useRef(thumbImage);
   useEffect(() => {
     const current = getValues("images");
     const next = withGallerySlots(
@@ -477,6 +480,13 @@ export default function ProductDetailPage() {
     if (next.length !== current.length) imagesArray.replace(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showThumbInGallery, showHoverInGallery]);
+  useEffect(() => {
+    const before = previousThumb.current;
+    previousThumb.current = thumbImage;
+    if (before && before !== thumbImage && getValues("datasheet.image") === before) {
+      setValue("datasheet.image", thumbImage ?? "", { shouldDirty: true });
+    }
+  }, [thumbImage, getValues, setValue]);
   const resolveCategory = async () => {
     const res = await fetch("/api/admin/products/category");
     const all = await res.json();
@@ -2355,16 +2365,46 @@ export default function ProductDetailPage() {
               title="Datasheet Image"
               focusKey="Datasheet image"
               focused={datasheetFocus === "Datasheet image"}
-              hint="Without an image the dimension drawing is shown. The eye hides this block from the datasheet."
+              hint="Shown beside the dimension drawing. Tick “Use the thumb image” to show the card's thumb image. The eye hides the image and the drawing from the datasheet."
               actions={datasheetEye("Datasheet image")}
             >
-              <Controller
-                name="datasheet.image"
-                control={control}
-                render={({ field }) => (
-                  <ImageUploader value={field.value} onChange={field.onChange} />
-                )}
-              />
+              <div className="flex items-center gap-2">
+                <input
+                  id="datasheet-use-thumb"
+                  type="checkbox"
+                  className="size-4"
+                  checked={datasheetUsesThumb}
+                  disabled={!thumbImage}
+                  onChange={(e) =>
+                    setValue(
+                      "datasheet.image",
+                      e.target.checked ? thumbImage : "",
+                      { shouldDirty: true },
+                    )
+                  }
+                />
+                <Label htmlFor="datasheet-use-thumb" className="text-trim">
+                  Use the thumb image
+                  {!thumbImage && " (upload a thumb image under Card Images first)"}
+                </Label>
+              </div>
+              {datasheetUsesThumb ? (
+                <div className="flex h-48 items-center justify-center rounded-lg border border-secondary/60 bg-cream-background/40 p-3">
+                  <img
+                    src={thumbImage}
+                    alt="Thumb image used on the datasheet"
+                    className="max-h-full max-w-full object-contain"
+                  />
+                </div>
+              ) : (
+                <Controller
+                  name="datasheet.image"
+                  control={control}
+                  render={({ field }) => (
+                    <ImageUploader value={field.value} onChange={field.onChange} />
+                  )}
+                />
+              )}
             </FieldGroup>
 
             <FieldGroup
