@@ -20,6 +20,8 @@ export default function ProductCard({
   bgColor?: string;
 }) {
   const [isHovered, setIsHovered] = useState(false);
+  const [hoverReady, setHoverReady] = useState<string | null>(null);
+  const reveal = isHovered && !!product.hoverImage && hoverReady === product.hoverImage;
 
   const radius = useMotionValue(0);
   const feather = useMotionValue(0);
@@ -27,10 +29,10 @@ export default function ProductCard({
   const maskImage = useMotionTemplate`radial-gradient(circle at 50% 50%, black calc(${radius}% - ${feather}%), transparent ${radius}%)`;
 
   useEffect(() => {
-    const duration = isHovered ? 0.6 : 0.4;
+    const duration = reveal ? 0.6 : 0.4;
     const ease = [0.65, 0, 0.35, 1] as const;
 
-    const radiusControls = animate(radius, isHovered ? 110 : 0, {
+    const radiusControls = animate(radius, reveal ? 110 : 0, {
       duration,
       ease,
     });
@@ -46,7 +48,7 @@ export default function ProductCard({
       radiusControls.stop();
       featherControls.stop();
     };
-  }, [isHovered, radius, feather]);
+  }, [reveal, radius, feather]);
 
   return (
     <Link
@@ -63,7 +65,7 @@ export default function ProductCard({
           {/* Base image — scales down on hover */}
           <motion.div
             className="absolute inset-0"
-            animate={{ scale: isHovered ? 0.83 : 1 }}
+            animate={{ scale: reveal ? 0.83 : 1 }}
             transition={{ duration: 0.7, ease: [0.65, 0, 0.35, 1] }}
           >
             <Image
@@ -78,23 +80,24 @@ export default function ProductCard({
           {product.hoverImage && (
             <motion.div
               className="absolute inset-0 rounded-t-2xl overflow-hidden"
-              animate={{ opacity: isHovered ? 1 : 0 }}
+              animate={{ opacity: reveal ? 1 : 0 }}
               transition={{ duration: 0.4, ease: "easeInOut" }}
               style={{
                 WebkitMaskImage: maskImage,
                 maskImage: maskImage,
                 WebkitMaskRepeat: "no-repeat",
                 maskRepeat: "no-repeat",
-                pointerEvents: isHovered ? "auto" : "none",
+                pointerEvents: reveal ? "auto" : "none",
               }}
             >
               <motion.div
                 className="relative h-full w-full"
-                animate={{ scale: isHovered ? 1 : 1.15 }}
+                animate={{ scale: reveal ? 1 : 1.15 }}
                 transition={{ duration: 0.65, ease: [0.65, 0, 0.35, 1] }}
               >
                 <Image
                   src={product.hoverImage}
+                  onLoad={() => setHoverReady(product.hoverImage)}
                   alt={product.title}
                   fill
                   sizes="(min-width: 1536px) 25vw, (min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
@@ -109,7 +112,7 @@ export default function ProductCard({
                 />
               </motion.div>
               <AnimatePresence>
-                {isHovered && (
+                {reveal && (
                   <motion.div
                     className="absolute left-30 bottom-30"
                     initial={{ opacity: 0, y: 30, x: -30, scale: 0.6 }}
