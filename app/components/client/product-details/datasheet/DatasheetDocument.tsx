@@ -428,7 +428,7 @@ export function DatasheetDocument({ data }: { data: DatasheetData }) {
               ))}
             </View>
 
-            {data.photometricImage ? (
+            {data.photometrics[0]?.src ? (
               <View
                 style={[styles.photometricBlock, { position: "relative" }]}
                 wrap={false}
@@ -436,7 +436,7 @@ export function DatasheetDocument({ data }: { data: DatasheetData }) {
                 <Marker on={data.markers} id="Photometric" />
                 <Text style={styles.photometricHeading}>Photometric</Text>
                 <Image
-                  src={data.photometricImage}
+                  src={data.photometrics[0].src}
                   style={styles.photometricImage}
                 />
               </View>

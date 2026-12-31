@@ -160,7 +160,7 @@ type ProductForm = {
   datasheet: {
     image: string;
     hiddenFields: string[];
-    photometric: string;
+    photometric: string[];
     installationGuide: { link: string; size: string };
     icons: {
       common: { icon: string; enabled: boolean }[];
@@ -250,7 +250,7 @@ const defaultValues: ProductForm = {
   datasheet: {
     image: "",
     hiddenFields: [],
-    photometric: "",
+    photometric: [],
     installationGuide: { link: "", size: "" },
     icons: { common: [], specific: [] },
   },
@@ -618,7 +618,9 @@ export default function ProductDetailPage() {
         datasheet: {
           image: data.datasheet?.image ?? "",
           hiddenFields: data.datasheet?.hiddenFields ?? [],
-          photometric: data.datasheet?.photometric ?? "",
+          photometric: ([] as string[])
+            .concat(data.datasheet?.photometric ?? [])
+            .filter(Boolean),
           installationGuide: {
             link: data.datasheet?.installationGuide?.link ?? "",
             size: data.datasheet?.installationGuide?.size ?? "",
@@ -747,12 +749,10 @@ export default function ProductDetailPage() {
         datasheet: {
           image: formData.datasheet.image,
           hiddenFields: formData.datasheet.hiddenFields ?? [],
-          // drop a pick whose photometric image was since removed
-          photometric: formData.photometrics.some(
-            (p) => p.image && p.image === formData.datasheet.photometric,
-          )
-            ? formData.datasheet.photometric
-            : "",
+          // drop picks whose photometric image was since removed
+          photometric: formData.photometrics
+            .map((p) => p.image)
+            .filter((image) => image && formData.datasheet.photometric?.includes(image)),
           installationGuide: formData.datasheet.installationGuide,
           icons: {
             // resolve against the live common-icon list so newly marked
@@ -890,10 +890,9 @@ export default function ProductDetailPage() {
       .filter(Boolean)
       .join(" - "),
     datasheetImage: watch("datasheet.image") || undefined,
-    photometricImage:
-      (watch("photometrics") ?? []).find(
-        (p) => p.image && p.image === watch("datasheet.photometric"),
-      )?.image || undefined,
+    photometricImages: (watch("photometrics") ?? [])
+      .map((p) => p.image)
+      .filter((image) => image && (watch("datasheet.photometric") ?? []).includes(image)),
     installationGuideLink: watch("datasheet.installationGuide.link") || undefined,
     icons: {
       common: allIcons
@@ -2412,54 +2411,59 @@ export default function ProductDetailPage() {
               focusKey="Photometric"
               focused={datasheetFocus === "Photometric"}
               actions={datasheetEye("Photometric")}
-              hint="Shown under the specifications on the generated datasheet PDF. Choose from this product's Photometric Images above."
+              hint="Shown side by side under the specifications on the generated datasheet PDF. Tick one or more of this product's Photometric Images above."
             >
               <Controller
                 name="datasheet.photometric"
                 control={control}
                 render={({ field }) => {
-                  const selected = datasheetPhotometricOptions.find(
-                    (p) => p.image === field.value,
-                  );
+                  const chosen = field.value ?? [];
+                  const toggle = (image: string) =>
+                    field.onChange(
+                      datasheetPhotometricOptions
+                        .map((p) => p.image)
+                        .filter((img) =>
+                          img === image ? !chosen.includes(img) : chosen.includes(img),
+                        ),
+                    );
+                  if (!datasheetPhotometricOptions.length) {
+                    return (
+                      <p className="text-sm text-secondary/60">
+                        Upload Photometric Images above to choose them here.
+                      </p>
+                    );
+                  }
                   return (
-                    <div className="flex items-start gap-4">
-                      <Select
-                        value={selected ? field.value : NO_DEFAULT_OPTION}
-                        onValueChange={(val) =>
-                          field.onChange(val === NO_DEFAULT_OPTION ? "" : val)
-                        }
-                      >
-                        <SelectTrigger className="cursor-pointer w-full max-w-sm">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem
-                            className="cursor-pointer"
-                            value={NO_DEFAULT_OPTION}
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      {datasheetPhotometricOptions.map((p, i) => {
+                        const on = chosen.includes(p.image);
+                        return (
+                          <label
+                            key={`${p.image}-${i}`}
+                            className={`flex cursor-pointer flex-col gap-2 rounded-md border p-2 ${
+                              on ? "border-primary ring-1 ring-primary" : "border-secondary/20"
+                            }`}
                           >
-                            No photometric on datasheet
-                          </SelectItem>
-                          {datasheetPhotometricOptions.map((p, i) => (
-                            <SelectItem
-                              className="cursor-pointer"
-                              key={`${p.image}-${i}`}
-                              value={p.image}
-                            >
+                            <div className="relative h-20 w-full overflow-hidden rounded bg-white">
+                              <Image
+                                src={p.image}
+                                alt={p.imageAlt || p.name || ""}
+                                fill
+                                className="object-contain"
+                              />
+                            </div>
+                            <span className="flex items-center gap-2 text-sm">
+                              <input
+                                type="checkbox"
+                                className="size-4"
+                                checked={on}
+                                onChange={() => toggle(p.image)}
+                              />
                               {p.name || `Photometric ${i + 1}`}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {selected ? (
-                        <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-md border border-secondary/20 bg-white">
-                          <Image
-                            src={selected.image}
-                            alt={selected.imageAlt || selected.name || ""}
-                            fill
-                            className="object-contain"
-                          />
-                        </div>
-                      ) : null}
+                            </span>
+                          </label>
+                        );
+                      })}
                     </div>
                   );
                 }}

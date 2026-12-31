@@ -38,7 +38,7 @@ export interface BuildDatasheetInput {
   productCode: string;
   summary: string;
   datasheetImage?: string;
-  photometricImage?: string;
+  photometrics?: { src: string; aspect: number }[];
   installationGuideLink?: string;
   qrCodeImage?: string;
   icons?: string[];
@@ -76,7 +76,7 @@ export function buildDatasheetData(input: BuildDatasheetInput): DatasheetData {
     productCode,
     summary,
     datasheetImage,
-    photometricImage,
+    photometrics = [],
     installationGuideLink,
     qrCodeImage,
     icons,
@@ -147,7 +147,7 @@ export function buildDatasheetData(input: BuildDatasheetInput): DatasheetData {
     datasheetImage: isHidden("Datasheet image") ? "" : (datasheetImage ?? ""),
     showVisual:
       !isHidden("Datasheet image") && !!(datasheetImage || dimensions),
-    photometricImage: isHidden("Photometric") ? "" : (photometricImage ?? ""),
+    photometrics: isHidden("Photometric") ? [] : photometrics,
     icons: icons ?? [],
     iconGroups,
     markers,

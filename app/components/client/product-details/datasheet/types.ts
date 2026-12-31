@@ -60,8 +60,7 @@ export interface DatasheetData {
   /** False when the image / dimension drawing block is hidden for this family. */
   showVisual: boolean;
 
-  /** Photometric diagram picked in the CMS, shown under the specs ("" = none). */
-  photometricImage: string;
+  photometrics: { src: string; aspect: number }[];
 
   /** Feature icon images (enabled common + product-specific). */
   icons: string[];
