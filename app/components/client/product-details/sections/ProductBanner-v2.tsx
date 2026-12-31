@@ -117,11 +117,13 @@ export default function ProductBanner({ product }: { product: Product }) {
         { source: "hover" as const, image: "", imageAlt: "" },
         ...product.images,
       ];
-  const images = orderedImages.flatMap((img) => {
-    if (!img.source) return [{ src: img.image, alt: img.imageAlt || name }];
-    const sourceImage = sourceImages[img.source];
-    return sourceImage ? [sourceImage] : [];
-  });
+  const images = orderedImages
+    .flatMap((img) => {
+      if (!img.source) return [{ src: img.image, alt: img.imageAlt || name }];
+      const sourceImage = sourceImages[img.source];
+      return sourceImage ? [sourceImage] : [];
+    })
+    .filter((img, i, all) => img.src && all.findIndex((o) => o.src === img.src) === i);
   const photometrics = product.photometrics.map((p) => ({
     src: p.image,
     alt: p.imageAlt || p.name || name,
