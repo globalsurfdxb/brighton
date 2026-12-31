@@ -12,7 +12,7 @@ export type DatasheetSource = {
   productCode: string;
   summary: string;
   datasheetImage?: string;
-  photometricImage?: string;
+  photometricImages?: string[];
   installationGuideLink?: string;
   icons?: { common: string[]; specific: string[] };
   lumens?: LumenTable | null;
@@ -44,6 +44,30 @@ export function rasterizeIcon(url: string, size = 128): Promise<string> {
       resolve(canvas.toDataURL("image/png"));
     };
     img.onerror = () => resolve(url);
+    img.src = url;
+  });
+}
+
+export function rasterizeImage(
+  url: string,
+  max = 900,
+): Promise<{ src: string; aspect: number } | null> {
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    img.onload = () => {
+      const w = img.naturalWidth;
+      const h = img.naturalHeight;
+      if (!w || !h) return resolve(null);
+      const scale = Math.min(1, max / Math.max(w, h));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(w * scale);
+      canvas.height = Math.round(h * scale);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return resolve(null);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve({ src: canvas.toDataURL("image/png"), aspect: w / h });
+    };
+    img.onerror = () => resolve(null);
     img.src = url;
   });
 }
@@ -93,6 +117,13 @@ export async function prepareDatasheetData(
   const QRCode = await import("qrcode");
   const guide = source.installationGuideLink;
   const icons = datasheetIcons(source);
+  const photometrics = (
+    await Promise.all(
+      (source.photometricImages ?? [])
+        .filter(Boolean)
+        .map((url) => rasterizeImage(proxiedImageUrl(url))),
+    )
+  ).filter((p): p is { src: string; aspect: number } => !!p);
   return buildDatasheetData({
     product: source.product,
     selectedOptions: source.selectedOptions,
@@ -106,9 +137,7 @@ export async function prepareDatasheetData(
     datasheetImage: source.datasheetImage
       ? proxiedImageUrl(source.datasheetImage)
       : undefined,
-    photometricImage: source.photometricImage
-      ? await rasterizeIcon(proxiedImageUrl(source.photometricImage), 600)
-      : undefined,
+    photometrics,
     installationGuideLink: guide,
     qrCodeImage: guide
       ? await QRCode.toDataURL(guide, { margin: 1, width: 300 })

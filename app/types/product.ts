@@ -200,8 +200,8 @@ export interface Product {
   datasheet: {
     image: string;
     hiddenFields?: string[];
-    // image URL of the photometrics entry shown on the datasheet ("" = none)
-    photometric?: string;
+    // image URLs of the photometrics entries shown on the datasheet
+    photometric?: string[];
     installationGuide: {
       link: string;
       size: string;

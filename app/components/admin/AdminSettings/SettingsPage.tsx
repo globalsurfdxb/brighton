@@ -3,17 +3,17 @@
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
-import { Code2, Eye, EyeOff, KeyRound, ShieldCheck } from "lucide-react";
+import { Code2, KeyRound, ShieldCheck } from "lucide-react";
 import AdminLoadable from "@/app/components/admin/common/AdminLoadable";
 import AdminPageActions from "@/app/components/admin/common/AdminPageActions";
 import AdminSubmitButton from "@/app/components/admin/common/AdminSubmitButton";
 import AdminButton from "@/app/components/admin/common/AdminButton";
-import AdminSectionCard from "@/app/components/admin/common/AdminSectionCard";
 import { useUnsavedChanges } from "@/app/components/admin/common/useUnsavedChanges";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils/cn";
+import FileCleanupSettings from "./FileCleanupSettings";
+import PasswordInput from "./PasswordInput";
+import SettingsSection from "./SettingsSection";
 
 interface ScriptsForm {
   headerScript: string;
@@ -27,38 +27,6 @@ interface PasswordForm {
 }
 
 const MIN_PASSWORD_LENGTH = 8;
-
-function PasswordInput({
-  id,
-  visible,
-  onToggle,
-  invalid,
-  ...props
-}: React.ComponentProps<"input"> & {
-  visible: boolean;
-  onToggle: () => void;
-  invalid?: boolean;
-}) {
-  return (
-    <div className="relative">
-      <Input
-        id={id}
-        type={visible ? "text" : "password"}
-        className={cn("pr-11", invalid && "border-red-400 focus-visible:border-red-500")}
-        aria-invalid={invalid}
-        {...props}
-      />
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-label={visible ? "Hide password" : "Show password"}
-        className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-description-color transition-colors hover:bg-cream-background hover:text-primary"
-      >
-        {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-      </button>
-    </div>
-  );
-}
 
 function FieldError({ message }: { message?: string }) {
   if (!message) return null;
@@ -164,19 +132,15 @@ const Settings = () => {
 
   return (
     <AdminLoadable loading={loading}>
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[1.4fr_1fr]">
+      <div className="flex flex-col gap-5">
         <form onSubmit={scripts.handleSubmit(saveScripts)}>
           <AdminPageActions isDirty={isDirty} changes={changes}>
             <AdminSubmitButton saving={scripts.formState.isSubmitting} />
           </AdminPageActions>
 
-          <AdminSectionCard
-            title={
-              <span className="inline-flex items-center gap-2">
-                <Code2 className="h-5 w-5" />
-                Tracking Scripts
-              </span>
-            }
+          <SettingsSection
+            icon={Code2}
+            title="Tracking Scripts"
             description="Add analytics or tracking snippets such as Google Tag Manager or Meta Pixel. Paste the full code including the script tags."
           >
             <div className="flex flex-col gap-2">
@@ -209,17 +173,13 @@ const Settings = () => {
                 className="min-h-[180px] font-mono text-[13px] leading-relaxed"
               />
             </div>
-          </AdminSectionCard>
+          </SettingsSection>
         </form>
 
         <form onSubmit={password.handleSubmit(changePassword)}>
-          <AdminSectionCard
-            title={
-              <span className="inline-flex items-center gap-2">
-                <KeyRound className="h-5 w-5" />
-                Change Password
-              </span>
-            }
+          <SettingsSection
+            icon={KeyRound}
+            title="Change Password"
             description="You will stay signed in on this device after changing your password."
           >
             <div className="flex flex-col gap-2">
@@ -292,8 +252,10 @@ const Settings = () => {
                 {password.formState.isSubmitting ? "Updating" : "Update Password"}
               </AdminButton>
             </div>
-          </AdminSectionCard>
+          </SettingsSection>
         </form>
+
+        <FileCleanupSettings />
       </div>
     </AdminLoadable>
   );

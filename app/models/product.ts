@@ -301,8 +301,8 @@ const productSchema = new mongoose.Schema({
   datasheet: {
     image: { type: String },
     hiddenFields: { type: [String], default: [] },
-    // image URL of the photometrics entry shown on the datasheet ("" = none)
-    photometric: { type: String, default: "" },
+    // image URLs of the photometrics entries shown on the datasheet
+    photometric: { type: [String], default: [] },
     installationGuide: {
       link: { type: String },
       size: { type: String },

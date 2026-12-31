@@ -12,6 +12,14 @@ import {
 
 type Pending = { href: string } | { element: HTMLElement };
 
+let requestLeave: ((href: string) => void) | null = null;
+
+export function guardNavigation(href: string): boolean {
+  if (!requestLeave) return false;
+  requestLeave(href);
+  return true;
+}
+
 export default function UnsavedLeaveGuard({
   active,
   sections,
@@ -24,6 +32,14 @@ export default function UnsavedLeaveGuard({
   const router = useRouter();
   const [pending, setPending] = useState<Pending | null>(null);
   const bypass = useRef(false);
+
+  useEffect(() => {
+    if (!active) return;
+    requestLeave = (href) => setPending({ href });
+    return () => {
+      requestLeave = null;
+    };
+  }, [active]);
 
   useEffect(() => {
     if (!active) return;

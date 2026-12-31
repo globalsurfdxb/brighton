@@ -75,6 +75,8 @@ type ProductListItem = {
   slug: string;
   productCode?: string;
   isHidden?: boolean;
+  thumbImage?: string;
+  thumbImageAlt?: string;
   subCategory?: { _id: string; title: string };
   variants?: unknown[];
 };
@@ -379,33 +381,48 @@ export default function CategoryProductsPage() {
             </>
           }
           renderContent={(product) => (
-            <div className="flex flex-col items-start">
-              <span className="text-md font-itc-medium leading-tight">
-                {product.title || "Untitled Family"}
+            <div className="flex items-center gap-3.5">
+              <span className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-secondary/60 bg-white text-description-color">
+                {product.thumbImage ? (
+                  <Image
+                    src={product.thumbImage}
+                    alt={product.thumbImageAlt || product.title || ""}
+                    fill
+                    sizes="48px"
+                    className="object-contain p-0.5"
+                  />
+                ) : (
+                  <Package className="h-4 w-4" strokeWidth={1.75} />
+                )}
               </span>
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                {[
-                  product.productCode && `BR-${product.productCode}`,
-                  product.subCategory?.title,
-                  product.variants?.length
-                    ? `${product.variants.length} luminaires`
-                    : "",
-                ]
-                  .filter(Boolean)
-                  .map((pill) => (
-                    <span
-                      key={pill as string}
-                      className="rounded-full border border-secondary/70 bg-cream-background/60 px-2 py-0.5 text-[11px] leading-tight text-description-color font-itc-book"
-                    >
-                      {pill}
-                    </span>
-                  ))}
-              </div>
-              {product.isHidden && (
-                <span className="mt-1.5 rounded border border-red-300 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-red-500">
-                  Hidden
+              <div className="flex flex-col items-start">
+                <span className="text-md font-itc-medium leading-tight">
+                  {product.title || "Untitled Family"}
                 </span>
-              )}
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  {[
+                    product.productCode && `BR-${product.productCode}`,
+                    product.subCategory?.title,
+                    product.variants?.length
+                      ? `${product.variants.length} luminaires`
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .map((pill) => (
+                      <span
+                        key={pill as string}
+                        className="rounded-full border border-secondary/70 bg-cream-background/60 px-2 py-0.5 text-[11px] leading-tight text-description-color font-itc-book"
+                      >
+                        {pill}
+                      </span>
+                    ))}
+                </div>
+                {product.isHidden && (
+                  <span className="mt-1.5 rounded border border-red-300 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-red-500">
+                    Hidden
+                  </span>
+                )}
+              </div>
             </div>
           )}
           renderActions={(product) => (

@@ -52,6 +52,19 @@ Auth: an admin cookie, or `Authorization: Bearer $BLOB_GC_SECRET`.
 Set repo secrets `BLOB_GC_URL` and `BLOB_GC_SECRET`, and set `BLOB_GC_SECRET`
 as an app setting on the Web App. Run it manually first with *Dry run* checked.
 
+`POST` deletes only while **Admin > Settings > Unused Files > Delete
+automatically** is on. Until that switch is used, the `BLOB_GC_ENABLED` app
+setting decides. Every automatic run (deleted, skipped or failed) is added to
+the history on that page.
+
+### From the admin
+
+Admin > Settings > Unused Files runs the same check by hand, in short steps
+(`POST /api/admin/settings/file-cleanup` with `action: check`, then `step`
+until done), so no request runs long and a reload resumes the check. It lists
+the unused files, deletes them on request (`action: delete`, then `step`), and
+keeps the last 10 checks, deletions and automatic runs.
+
 ### Load safety
 
 - Streamed blob listing + Mongo cursors — documents are never all buffered.

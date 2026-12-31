@@ -34,6 +34,8 @@ import {
   RiDraggable,
   RiEyeLine,
   RiEyeOffLine,
+  RiImageLine,
+  RiArrowDownSLine,
 } from "react-icons/ri";
 import Image from "next/image";
 import {
@@ -160,7 +162,7 @@ type ProductForm = {
   datasheet: {
     image: string;
     hiddenFields: string[];
-    photometric: string;
+    photometric: string[];
     installationGuide: { link: string; size: string };
     icons: {
       common: { icon: string; enabled: boolean }[];
@@ -250,7 +252,7 @@ const defaultValues: ProductForm = {
   datasheet: {
     image: "",
     hiddenFields: [],
-    photometric: "",
+    photometric: [],
     installationGuide: { link: "", size: "" },
     icons: { common: [], specific: [] },
   },
@@ -313,19 +315,13 @@ function FieldGroup({
 }
 
 /** Keep a thumb/hover slot in the gallery exactly when its checkbox is ticked. */
-function withGallerySlots(
-  images: GalleryImage[],
-  showThumb: boolean,
-  showHover: boolean,
-): GalleryImage[] {
-  const show = { thumb: showThumb, hover: showHover };
-  const kept = images.filter((img) => !img.source || show[img.source]);
+function withGallerySlots(images: GalleryImage[]): GalleryImage[] {
   const missing = (["thumb", "hover"] as const).filter(
-    (source) => show[source] && !kept.some((img) => img.source === source),
+    (source) => !images.some((img) => img.source === source),
   );
   return [
     ...missing.map((source) => ({ image: "", imageAlt: "", source })),
-    ...kept,
+    ...images,
   ];
 }
 
@@ -465,18 +461,19 @@ export default function ProductDetailPage() {
 
   const showThumbInGallery = watch("showThumbInGallery");
   const showHoverInGallery = watch("showHoverInGallery");
+  const [hoverPickerOpen, setHoverPickerOpen] = useState(false);
   const thumbImage = watch("thumbImage");
   const hoverImage = watch("hoverImage");
+  const datasheetImage = watch("datasheet.image");
+  const datasheetUsesThumb = !!thumbImage && datasheetImage === thumbImage;
+  const previousThumb = useRef(thumbImage);
   useEffect(() => {
-    const current = getValues("images");
-    const next = withGallerySlots(
-      current,
-      showThumbInGallery,
-      showHoverInGallery,
-    );
-    if (next.length !== current.length) imagesArray.replace(next);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showThumbInGallery, showHoverInGallery]);
+    const before = previousThumb.current;
+    previousThumb.current = thumbImage;
+    if (before && before !== thumbImage && getValues("datasheet.image") === before) {
+      setValue("datasheet.image", thumbImage ?? "", { shouldDirty: true });
+    }
+  }, [thumbImage, getValues, setValue]);
   const resolveCategory = async () => {
     const res = await fetch("/api/admin/products/category");
     const all = await res.json();
@@ -566,8 +563,6 @@ export default function ProductDetailPage() {
                   ...(img.source ? { source: img.source } : {}),
                 },
           ),
-          data.showThumbInGallery ?? true,
-          data.showHoverInGallery ?? true,
         ),
         photometrics: data.photometrics ?? [],
         secondSection: {
@@ -608,7 +603,9 @@ export default function ProductDetailPage() {
         datasheet: {
           image: data.datasheet?.image ?? "",
           hiddenFields: data.datasheet?.hiddenFields ?? [],
-          photometric: data.datasheet?.photometric ?? "",
+          photometric: ([] as string[])
+            .concat(data.datasheet?.photometric ?? [])
+            .filter(Boolean),
           installationGuide: {
             link: data.datasheet?.installationGuide?.link ?? "",
             size: data.datasheet?.installationGuide?.size ?? "",
@@ -737,12 +734,10 @@ export default function ProductDetailPage() {
         datasheet: {
           image: formData.datasheet.image,
           hiddenFields: formData.datasheet.hiddenFields ?? [],
-          // drop a pick whose photometric image was since removed
-          photometric: formData.photometrics.some(
-            (p) => p.image && p.image === formData.datasheet.photometric,
-          )
-            ? formData.datasheet.photometric
-            : "",
+          // drop picks whose photometric image was since removed
+          photometric: formData.photometrics
+            .map((p) => p.image)
+            .filter((image) => image && formData.datasheet.photometric?.includes(image)),
           installationGuide: formData.datasheet.installationGuide,
           icons: {
             // resolve against the live common-icon list so newly marked
@@ -880,10 +875,9 @@ export default function ProductDetailPage() {
       .filter(Boolean)
       .join(" - "),
     datasheetImage: watch("datasheet.image") || undefined,
-    photometricImage:
-      (watch("photometrics") ?? []).find(
-        (p) => p.image && p.image === watch("datasheet.photometric"),
-      )?.image || undefined,
+    photometricImages: (watch("photometrics") ?? [])
+      .map((p) => p.image)
+      .filter((image) => image && (watch("datasheet.photometric") ?? []).includes(image)),
     installationGuideLink: watch("datasheet.installationGuide.link") || undefined,
     icons: {
       common: allIcons
@@ -1022,6 +1016,31 @@ export default function ProductDetailPage() {
   const watchedCommonSpecs = watch("specs.common");
   const watchedCommonIcons = watch("datasheet.icons.common");
   const watchedPhotometrics = watch("photometrics");
+  const watchedImages = watch("images");
+  const hoverChoices = (watchedImages ?? []).filter(
+    (img) => !img.source && img.image,
+  );
+  const galleryPositions = (() => {
+    const seen = new Set<string>();
+    const positions = new Map<string, number>();
+    imagesArray.fields.forEach((field, i) => {
+      const src = field.source
+        ? field.source === "thumb"
+          ? showThumbInGallery !== false && thumbImage
+          : showHoverInGallery !== false && hoverImage
+        : watchedImages?.[i]?.image;
+      if (!src || seen.has(src)) return;
+      seen.add(src);
+      positions.set(field.id, seen.size);
+    });
+    return positions;
+  })();
+  const galleryCards = imagesArray.fields
+    .map((field, i) => ({ field, i }))
+    .filter(
+      ({ field }) =>
+        !field.source || (field.source === "thumb" ? thumbImage : hoverImage),
+    );
   const datasheetPhotometricOptions = (watchedPhotometrics ?? []).filter(
     (p) => p.image,
   );
@@ -1179,21 +1198,6 @@ export default function ProductDetailPage() {
                   {...register("thumbImageAlt")}
                   placeholder="Thumb Image Alt"
                 />
-                <div className="flex items-center gap-2">
-                  <Controller
-                    name="showThumbInGallery"
-                    control={control}
-                    render={({ field }) => (
-                      <input
-                        type="checkbox"
-                        className="size-4"
-                        checked={field.value}
-                        onChange={(e) => field.onChange(e.target.checked)}
-                      />
-                    )}
-                  />
-                  <Label className="text-trim">Show in product images</Label>
-                </div>
               </div>
               <div className="flex flex-col gap-2">
                 <Label className="font-bold">Hover Image</Label>
@@ -1207,25 +1211,81 @@ export default function ProductDetailPage() {
                     />
                   )}
                 />
+                {hoverChoices.length ? (
+                  <div className="overflow-hidden rounded-lg border border-secondary/20">
+                    <button
+                      type="button"
+                      onClick={() => setHoverPickerOpen((open) => !open)}
+                      aria-expanded={hoverPickerOpen}
+                      className="flex w-full items-center gap-2 bg-secondary/5 px-3 py-2 text-left text-sm cursor-pointer transition-colors hover:bg-secondary/10"
+                    >
+                      <RiImageLine size={16} className="shrink-0" />
+                      <span className="flex-1">
+                        {hoverPickerOpen
+                          ? "Hide Project Images"
+                          : "Choose from Project Images"}
+                      </span>
+                      <span className="text-xs text-description-color">
+                        {hoverChoices.length}
+                      </span>
+                      <RiArrowDownSLine
+                        size={18}
+                        className={`shrink-0 transition-transform ${hoverPickerOpen ? "rotate-180" : ""}`}
+                      />
+                    </button>
+                    {hoverPickerOpen ? (
+                      <div className="flex flex-col gap-3 p-3">
+                        <p className="text-xs text-description-color">
+                          Click an image to use it as the hover image. Tiles are
+                          cropped to the card shape, as on the website.
+                        </p>
+                        <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
+                          {hoverChoices.map((img, i) => {
+                            const selected = hoverImage === img.image;
+                            return (
+                              <button
+                                key={`${img.image}-${i}`}
+                                type="button"
+                                onClick={() => {
+                                  setValue("hoverImage", img.image, { shouldDirty: true });
+                                  if (!getValues("hoverImageAlt"))
+                                    setValue("hoverImageAlt", img.imageAlt ?? "", {
+                                      shouldDirty: true,
+                                    });
+                                  setHoverPickerOpen(false);
+                                }}
+                                aria-pressed={selected}
+                                aria-label={`Use ${img.imageAlt || `image ${i + 1}`} as hover image`}
+                                className={`group relative aspect-[4/5] overflow-hidden rounded-lg bg-secondary/5 cursor-pointer transition-all ${
+                                  selected
+                                    ? "ring-2 ring-primary ring-offset-2"
+                                    : "ring-1 ring-secondary/20 hover:-translate-y-0.5 hover:shadow-md hover:ring-secondary/50"
+                                }`}
+                              >
+                                <Image
+                                  src={img.image}
+                                  alt={img.imageAlt || ""}
+                                  fill
+                                  sizes="160px"
+                                  className="object-cover transition-transform duration-300 group-hover:scale-105"
+                                />
+                                {selected ? (
+                                  <span className="absolute right-1.5 top-1.5 flex size-6 items-center justify-center rounded-full bg-primary text-white shadow">
+                                    <RiCheckLine size={14} />
+                                  </span>
+                                ) : null}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
                 <Input
                   {...register("hoverImageAlt")}
                   placeholder="Hover Image Alt"
                 />
-                <div className="flex items-center gap-2">
-                  <Controller
-                    name="showHoverInGallery"
-                    control={control}
-                    render={({ field }) => (
-                      <input
-                        type="checkbox"
-                        className="size-4"
-                        checked={field.value}
-                        onChange={(e) => field.onChange(e.target.checked)}
-                      />
-                    )}
-                  />
-                  <Label className="text-trim">Show in product images</Label>
-                </div>
               </div>
             </div>
             </FieldGroup>
@@ -1354,7 +1414,7 @@ export default function ProductDetailPage() {
 
             <FieldGroup
               title="Images"
-              hint="Product gallery. Drag to reorder."
+              hint="Product gallery in website order. Numbers show the position; drag to reorder."
               actions={
                 <button
                   type="button"
@@ -1374,83 +1434,124 @@ export default function ProductDetailPage() {
                 }
               />
               <SortableList
-                ids={imagesArray.fields.map((f) => f.id)}
-                onMove={imagesArray.move}
-                className="grid grid-cols-4 gap-4"
+                ids={galleryCards.map(({ field }) => field.id)}
+                onMove={(from, to) =>
+                  imagesArray.move(galleryCards[from].i, galleryCards[to].i)
+                }
+                className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4"
               >
-                {imagesArray.fields.map((field, i) =>
-                  field.source ? (
+                {galleryCards.map(({ field, i }) => {
+                  const slot = field.source;
+                  const shown = slot
+                    ? slot === "thumb"
+                      ? showThumbInGallery !== false
+                      : showHoverInGallery !== false
+                    : true;
+                  const src = slot
+                    ? slot === "thumb"
+                      ? thumbImage
+                      : hoverImage
+                    : watchedImages?.[i]?.image;
+                  const position = galleryPositions.get(field.id) ?? 0;
+                  return (
                     <SortableCard
                       key={field.id}
                       id={field.id}
-                      className="flex flex-col gap-2 p-2 rounded-lg border border-dashed border-secondary/60 bg-secondary/5"
+                      className="group/card flex flex-col overflow-hidden rounded-xl border border-secondary/20 bg-white shadow-sm transition-shadow hover:shadow-md"
                     >
                       {(handle) => (
                         <>
-                          <div className="flex items-center gap-2">
-                            {handle}
-                            <span className="text-sm font-bold">
-                              {field.source === "thumb"
-                                ? "Thumb Image"
-                                : "Hover Image"}
-                            </span>
+                          <div className="relative aspect-square w-full bg-secondary/5">
+                            {src ? (
+                              <Image
+                                src={src}
+                                alt={slot ? "" : watchedImages?.[i]?.imageAlt || ""}
+                                fill
+                                sizes="(min-width: 1280px) 20vw, (min-width: 768px) 30vw, 45vw"
+                                className={`object-cover transition-opacity ${shown ? "" : "opacity-40 grayscale"}`}
+                              />
+                            ) : (
+                              <div className="absolute inset-0 overflow-auto p-2 pt-12">
+                                <Controller
+                                  name={`images.${i}.image`}
+                                  control={control}
+                                  render={({ field: image }) => (
+                                    <ImageUploader
+                                      value={image.value}
+                                      onChange={image.onChange}
+                                    />
+                                  )}
+                                />
+                              </div>
+                            )}
+                            <div className="absolute inset-x-2 top-2 flex items-start justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="rounded-md bg-white/90 shadow-sm backdrop-blur">
+                                  {handle}
+                                </span>
+                                {position ? (
+                                  <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-white/90 px-1.5 text-xs font-semibold shadow-sm backdrop-blur">
+                                    {position}
+                                  </span>
+                                ) : null}
+                                {slot ? (
+                                  <span className="rounded-full bg-black/75 px-2 py-0.5 text-xs font-medium text-white shadow-sm backdrop-blur">
+                                    {slot === "thumb" ? "Thumb image" : "Hover image"}
+                                  </span>
+                                ) : src && src === hoverImage ? (
+                                  <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-white shadow-sm">
+                                    Hover
+                                  </span>
+                                ) : null}
+                              </div>
+                              {slot ? null : (
+                                <button
+                                  type="button"
+                                  onClick={() => imagesArray.remove(i)}
+                                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white/90 text-red-500 shadow-sm backdrop-blur transition-all cursor-pointer hover:bg-red-500 hover:text-white md:opacity-0 md:group-hover/card:opacity-100 focus-visible:opacity-100"
+                                  aria-label="Remove image"
+                                  title="Remove image"
+                                >
+                                  <RiDeleteBinLine size={15} />
+                                </button>
+                              )}
+                            </div>
                           </div>
-                          <div className="relative aspect-square w-full overflow-hidden rounded-md bg-white">
-                            <Image
-                              src={
-                                (field.source === "thumb"
-                                  ? thumbImage
-                                  : hoverImage) ||
-                                "/assets/images/placeholder.png"
-                              }
-                              alt=""
-                              fill
-                              className="object-contain"
-                            />
-                          </div>
-                          <p className="text-xs text-description-color">
-                            Untick &quot;Show in product images&quot; above to
-                            remove.
-                          </p>
-                        </>
-                      )}
-                    </SortableCard>
-                  ) : (
-                    <SortableCard
-                      key={field.id}
-                      id={field.id}
-                      className="flex flex-col gap-2 p-2 rounded-lg border border-secondary/20"
-                    >
-                      {(handle) => (
-                        <>
-                          {handle}
-                          <Controller
-                            name={`images.${i}.image`}
-                            control={control}
-                            render={({ field }) => (
-                              <ImageUploader
-                                value={field.value}
-                                onChange={field.onChange}
+                          <div className="flex flex-col gap-1.5 p-3">
+                            {slot ? (
+                              <>
+                                <Controller
+                                  name={slot === "thumb" ? "showThumbInGallery" : "showHoverInGallery"}
+                                  control={control}
+                                  render={({ field: show }) => (
+                                    <label className="flex cursor-pointer items-center gap-2 text-sm">
+                                      <input
+                                        type="checkbox"
+                                        className="size-4"
+                                        checked={show.value !== false}
+                                        onChange={(e) => show.onChange(e.target.checked)}
+                                      />
+                                      Show in product images
+                                    </label>
+                                  )}
+                                />
+                                <p className="text-xs text-description-color">
+                                  Changed under Card Images
+                                </p>
+                              </>
+                            ) : (
+                              <Input
+                                {...register(`images.${i}.imageAlt`)}
+                                placeholder="Alt text"
+                                className="h-8 text-sm"
                               />
                             )}
-                          />
-                          <Input
-                            {...register(`images.${i}.imageAlt`)}
-                            placeholder="Image Alt"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => imagesArray.remove(i)}
-                            className="flex items-center justify-center gap-1 text-xs rounded-md py-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
-                          >
-                            <RiDeleteBinLine size={14} />
-                            Remove
-                          </button>
+                          </div>
                         </>
                       )}
                     </SortableCard>
-                  ),
-                )}
+                  );
+                })}
               </SortableList>
             </FieldGroup>
 
@@ -2355,16 +2456,46 @@ export default function ProductDetailPage() {
               title="Datasheet Image"
               focusKey="Datasheet image"
               focused={datasheetFocus === "Datasheet image"}
-              hint="Without an image the dimension drawing is shown. The eye hides this block from the datasheet."
+              hint="Shown beside the dimension drawing. Tick “Use the thumb image” to show the card's thumb image. The eye hides the image and the drawing from the datasheet."
               actions={datasheetEye("Datasheet image")}
             >
-              <Controller
-                name="datasheet.image"
-                control={control}
-                render={({ field }) => (
-                  <ImageUploader value={field.value} onChange={field.onChange} />
-                )}
-              />
+              <div className="flex items-center gap-2">
+                <input
+                  id="datasheet-use-thumb"
+                  type="checkbox"
+                  className="size-4"
+                  checked={datasheetUsesThumb}
+                  disabled={!thumbImage}
+                  onChange={(e) =>
+                    setValue(
+                      "datasheet.image",
+                      e.target.checked ? thumbImage : "",
+                      { shouldDirty: true },
+                    )
+                  }
+                />
+                <Label htmlFor="datasheet-use-thumb" className="text-trim">
+                  Use the thumb image
+                  {!thumbImage && " (upload a thumb image under Card Images first)"}
+                </Label>
+              </div>
+              {datasheetUsesThumb ? (
+                <div className="flex h-48 items-center justify-center rounded-lg border border-secondary/60 bg-cream-background/40 p-3">
+                  <img
+                    src={thumbImage}
+                    alt="Thumb image used on the datasheet"
+                    className="max-h-full max-w-full object-contain"
+                  />
+                </div>
+              ) : (
+                <Controller
+                  name="datasheet.image"
+                  control={control}
+                  render={({ field }) => (
+                    <ImageUploader value={field.value} onChange={field.onChange} />
+                  )}
+                />
+              )}
             </FieldGroup>
 
             <FieldGroup
@@ -2372,54 +2503,59 @@ export default function ProductDetailPage() {
               focusKey="Photometric"
               focused={datasheetFocus === "Photometric"}
               actions={datasheetEye("Photometric")}
-              hint="Shown under the specifications on the generated datasheet PDF. Choose from this product's Photometric Images above."
+              hint="Shown side by side under the specifications on the generated datasheet PDF. Tick one or more of this product's Photometric Images above."
             >
               <Controller
                 name="datasheet.photometric"
                 control={control}
                 render={({ field }) => {
-                  const selected = datasheetPhotometricOptions.find(
-                    (p) => p.image === field.value,
-                  );
+                  const chosen = field.value ?? [];
+                  const toggle = (image: string) =>
+                    field.onChange(
+                      datasheetPhotometricOptions
+                        .map((p) => p.image)
+                        .filter((img) =>
+                          img === image ? !chosen.includes(img) : chosen.includes(img),
+                        ),
+                    );
+                  if (!datasheetPhotometricOptions.length) {
+                    return (
+                      <p className="text-sm text-secondary/60">
+                        Upload Photometric Images above to choose them here.
+                      </p>
+                    );
+                  }
                   return (
-                    <div className="flex items-start gap-4">
-                      <Select
-                        value={selected ? field.value : NO_DEFAULT_OPTION}
-                        onValueChange={(val) =>
-                          field.onChange(val === NO_DEFAULT_OPTION ? "" : val)
-                        }
-                      >
-                        <SelectTrigger className="cursor-pointer w-full max-w-sm">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem
-                            className="cursor-pointer"
-                            value={NO_DEFAULT_OPTION}
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      {datasheetPhotometricOptions.map((p, i) => {
+                        const on = chosen.includes(p.image);
+                        return (
+                          <label
+                            key={`${p.image}-${i}`}
+                            className={`flex cursor-pointer flex-col gap-2 rounded-md border p-2 ${
+                              on ? "border-primary ring-1 ring-primary" : "border-secondary/20"
+                            }`}
                           >
-                            No photometric on datasheet
-                          </SelectItem>
-                          {datasheetPhotometricOptions.map((p, i) => (
-                            <SelectItem
-                              className="cursor-pointer"
-                              key={`${p.image}-${i}`}
-                              value={p.image}
-                            >
+                            <div className="relative h-20 w-full overflow-hidden rounded bg-white">
+                              <Image
+                                src={p.image}
+                                alt={p.imageAlt || p.name || ""}
+                                fill
+                                className="object-contain"
+                              />
+                            </div>
+                            <span className="flex items-center gap-2 text-sm">
+                              <input
+                                type="checkbox"
+                                className="size-4"
+                                checked={on}
+                                onChange={() => toggle(p.image)}
+                              />
                               {p.name || `Photometric ${i + 1}`}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {selected ? (
-                        <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-md border border-secondary/20 bg-white">
-                          <Image
-                            src={selected.image}
-                            alt={selected.imageAlt || selected.name || ""}
-                            fill
-                            className="object-contain"
-                          />
-                        </div>
-                      ) : null}
+                            </span>
+                          </label>
+                        );
+                      })}
                     </div>
                   );
                 }}

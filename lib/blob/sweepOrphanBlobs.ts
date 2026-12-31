@@ -25,11 +25,12 @@ import { collectBlobUrls } from "./collectBlobUrls";
 const LOCK_COLLECTION = "blobgc";
 const LOCK_TTL_MS = 10 * 60_000;
 
-const DEFAULT_SKIP_COLLECTIONS = new Set([
+export const DEFAULT_SKIP_COLLECTIONS = new Set([
   LOCK_COLLECTION,
   "admins",
   "sessions",
   "users",
+  "filecleanups",
 ]);
 
 export type SweepOptions = {

@@ -171,9 +171,7 @@ export default function ProductConfigurator({ product }: { product: Product }) {
           import("../../datasheet/prepareDatasheet"),
           import("../../datasheet/generateDatasheet"),
         ]);
-      const photometric = product.photometrics.find(
-        (p) => p.image && p.image === product.datasheet.photometric,
-      );
+      const chosenPhotometrics = product.datasheet.photometric ?? [];
       const data = await prepareDatasheetData({
         product: {
           name: product.title,
@@ -197,7 +195,9 @@ export default function ProductConfigurator({ product }: { product: Product }) {
         productCode,
         summary,
         datasheetImage: product.datasheet.image,
-        photometricImage: photometric?.image,
+        photometricImages: product.photometrics
+          .filter((p) => p.image && chosenPhotometrics.includes(p.image))
+          .map((p) => p.image),
         installationGuideLink: product.datasheet.installationGuide?.link,
         icons: {
           common: product.datasheet.icons.common

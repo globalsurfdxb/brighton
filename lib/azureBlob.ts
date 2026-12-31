@@ -1,4 +1,8 @@
-import { BlobSASPermissions, BlobServiceClient } from "@azure/storage-blob";
+import {
+  BlobSASPermissions,
+  BlobServiceClient,
+  type BlobItem,
+} from "@azure/storage-blob";
 
 const containerName = process.env.AZURE_STORAGE_CONTAINER_NAME || "uploads";
 
@@ -109,6 +113,28 @@ export function getBlobNameFromUrl(url: string): string {
   const parts = pathname.split("/").filter(Boolean); // [container, ...blobPath]
   parts.shift(); // drop the container segment
   return decodeURIComponent(parts.join("/"));
+}
+
+export async function listBlobPage(
+  continuationToken?: string,
+  pageSize = 1000,
+): Promise<{
+  items: { name: string; size: number; lastModified: Date }[];
+  next?: string;
+}> {
+  const pages = getContainerClient()
+    .listBlobsFlat()
+    .byPage({ continuationToken, maxPageSize: pageSize });
+  const { value } = await pages.next();
+  if (!value) return { items: [] };
+  return {
+    items: value.segment.blobItems.map((blob: BlobItem) => ({
+      name: blob.name,
+      size: blob.properties.contentLength ?? 0,
+      lastModified: blob.properties.lastModified ?? new Date(0),
+    })),
+    next: value.continuationToken || undefined,
+  };
 }
 
 /**
