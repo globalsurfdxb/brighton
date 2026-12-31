@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import bcrypt from "bcryptjs";
 import { verifyAdmin } from "@/lib/verifyAdmin";
+import connectDB from "@/lib/mongodb";
+import Admin from "@/app/models/Admin";
 import {
   advanceJob,
   CleanupError,
@@ -22,6 +25,13 @@ const failure = (error: unknown, fallback: string) => {
   console.error(fallback, error);
   return NextResponse.json({ message: fallback }, { status: 500 });
 };
+
+async function passwordMatches(password: unknown) {
+  if (typeof password !== "string" || !password) return false;
+  await connectDB();
+  const admin = await Admin.findOne({}, { password: 1 }).lean<{ password?: string }>();
+  return !!admin?.password && bcrypt.compare(password, admin.password);
+}
 
 export async function GET(request: NextRequest) {
   if (!(await verifyAdmin(request))) return unauthorized();
@@ -58,7 +68,12 @@ export async function POST(request: NextRequest) {
   const jobId = typeof body?.jobId === "string" ? body.jobId : "";
   try {
     if (action === "check") return NextResponse.json({ job: await startCheck() });
-    if (action === "delete" && jobId) return NextResponse.json({ job: await startDelete(jobId) });
+    if (action === "delete" && jobId) {
+      if (!(await passwordMatches(body?.password))) {
+        return NextResponse.json({ message: "Password is incorrect" }, { status: 403 });
+      }
+      return NextResponse.json({ job: await startDelete(jobId) });
+    }
     if (action === "step" && jobId) return NextResponse.json({ job: await advanceJob(jobId) });
     return NextResponse.json({ message: "Invalid request" }, { status: 400 });
   } catch (error) {
