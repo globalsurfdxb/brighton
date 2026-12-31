@@ -6,6 +6,7 @@ import {
   useAdminPageTitle,
   useAdminVisitLink,
 } from "@/app/components/admin/common/AdminVisitLink";
+import AdminSearch from "@/app/components/admin/common/AdminSearch";
 import {
   BookOpen,
   Briefcase,
@@ -205,6 +206,8 @@ const AdminPageHeader = () => {
           </div>
         </div>
       </div>
+
+      <AdminSearch className="absolute left-1/2 top-1/2 hidden w-[clamp(220px,24vw,360px)] -translate-x-1/2 -translate-y-1/2 lg:flex" />
     </header>
   );
 };
